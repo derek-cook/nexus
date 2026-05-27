@@ -1,6 +1,7 @@
-import { Viewer, CameraFlyTo, RectangleGraphics, Entity, Clock } from "resium";
+import { Viewer, CameraFlyTo, RectangleGraphics, Entity } from "resium";
 import * as Cesium from "cesium";
-import { AircraftPoints } from "./AircraftPoints";
+import { AircraftLayer } from "./AircraftLayer";
+import { CameraConfig } from "./CameraConfig";
 
 const LAX_LON = -118.4079;
 const LAX_LAT = 33.9416;
@@ -16,8 +17,8 @@ export function App() {
     <div className="relative h-screen w-screen overflow-hidden">
       <Viewer
         full
-        animation={false}
-        shouldAnimate={true}
+        animation={false} // play/rewind/speed controls
+        shouldAnimate={true} // 60fps animation callbacks
         timeline={false}
         sceneMode={Cesium.SceneMode.SCENE2D}
       >
@@ -32,7 +33,8 @@ export function App() {
             heightReference={Cesium.HeightReference.CLAMP_TO_GROUND}
           />
         </Entity>
-        <AircraftPoints />
+        <AircraftLayer />
+        <CameraConfig />
         <CameraFlyTo destination={LAX_RECT} />
       </Viewer>
     </div>
