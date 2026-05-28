@@ -1,5 +1,5 @@
 import { serve, type Server, type ServerWebSocket } from "bun";
-import index from "../index.html";
+import path from "node:path";
 import { initAircraftDb } from "./aircraft-db";
 import {
   GLOBAL_CHANNEL,
@@ -162,28 +162,6 @@ initAircraftDb().catch((err) =>
 
 const server = serve<WebSocketData>({
   routes: {
-    // Serve Cesium static assets
-    "/cesium/*": async (req: Request) => {
-      const url = new URL(req.url);
-      const filePath = `./public${url.pathname}`;
-      const file = Bun.file(filePath);
-      if (await file.exists()) {
-        return new Response(file);
-      }
-      return new Response("Not found", { status: 404 });
-    },
-
-    // Serve icon assets
-    "/icons/*": async (req: Request) => {
-      const url = new URL(req.url);
-      const filePath = `./public${url.pathname}`;
-      const file = Bun.file(filePath);
-      if (await file.exists()) {
-        return new Response(file);
-      }
-      return new Response("Not found", { status: 404 });
-    },
-
     "/api/hello": {
       async GET() {
         return Response.json({
@@ -220,8 +198,25 @@ const server = serve<WebSocketData>({
       }
     },
 
-    // Serve index.html for all unmatched routes (must be last)
-    "/*": index,
+    // SPA fallback: prod serves built dist/ files with index.html as fallback.
+    // In dev Vite owns the client; Bun handles only /api and /ws.
+    "/*": async (req: Request) => {
+      if (process.env.NODE_ENV !== "production") {
+        return new Response("Not Found (Vite handles client in dev)", {
+          status: 404,
+        });
+      }
+      const url = new URL(req.url);
+      const distRoot = path.resolve("dist");
+      const requested = path.resolve(distRoot, "." + url.pathname);
+      if (requested.startsWith(distRoot)) {
+        const file = Bun.file(requested);
+        if (await file.exists()) {
+          return new Response(file);
+        }
+      }
+      return new Response(Bun.file(path.join(distRoot, "index.html")));
+    },
   },
 
   websocket: {
