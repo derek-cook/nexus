@@ -96,8 +96,18 @@ export function useWebSocket(url: string = `ws://${window.location.host}/ws`) {
   }, [url]);
 
   const disconnect = useCallback(() => {
-    wsRef.current?.close();
+    const ws = wsRef.current;
     wsRef.current = null;
+    if (!ws) return;
+    // close() on a CONNECTING socket triggers a browser warning
+    // ("WebSocket is closed before the connection is established"), which
+    // fires constantly under React Strict Mode's mount/cleanup/remount cycle.
+    // Defer the close to when the socket actually opens so the browser is happy.
+    if (ws.readyState === WebSocket.CONNECTING) {
+      ws.addEventListener("open", () => ws.close(), { once: true });
+    } else if (ws.readyState === WebSocket.OPEN) {
+      ws.close();
+    }
   }, []);
 
   const send = useCallback((data: string | object) => {
