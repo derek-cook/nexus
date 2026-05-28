@@ -64,7 +64,7 @@ function applyGraphics(
     });
   } else if (isTracked) {
     entity.model = new Cesium.ModelGraphics({
-      uri: "/cesium/Assets/Cesium_Air.glb",
+      uri: "/models/Cesium_Air.glb",
       maximumScale: 20000,
     });
   } else {
