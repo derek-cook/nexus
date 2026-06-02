@@ -30,9 +30,30 @@ interface VisualFields {
   trueTrack: number | null;
 }
 
-function aircraftCartesian(ac: AircraftState): Cesium.Cartesian3 {
+type AircraftGraphicKind = "aircraft-billboard" | "model" | "point";
+
+function aircraftAltitude(
+  ac: Pick<AircraftState, "geoAltitude" | "baroAltitude" | "onGround">
+): number {
   let altitude = ac.geoAltitude ?? ac.baroAltitude ?? 0;
   if (ac.onGround) altitude = 0;
+  return altitude;
+}
+
+function heightReferenceProperty(
+  heightReference: Cesium.HeightReference
+): Cesium.ConstantProperty {
+  return new Cesium.ConstantProperty(heightReference);
+}
+
+function modelHeightReference(onGround: boolean): Cesium.HeightReference {
+  return onGround
+    ? Cesium.HeightReference.CLAMP_TO_GROUND
+    : Cesium.HeightReference.NONE;
+}
+
+function aircraftCartesian(ac: AircraftState): Cesium.Cartesian3 {
+  const altitude = aircraftAltitude(ac);
   return Cesium.Cartesian3.fromDegrees(ac.longitude!, ac.latitude!, altitude);
 }
 
@@ -40,17 +61,41 @@ function baselineCartesian(b: AircraftBaseline): Cesium.Cartesian3 {
   return Cesium.Cartesian3.fromDegrees(b.longitude, b.latitude, b.altitude);
 }
 
+function aircraftGraphicKind(
+  useModel: boolean,
+  is2D: boolean
+): AircraftGraphicKind {
+  if (is2D) return "aircraft-billboard";
+  if (useModel) return "model";
+  return "point";
+}
+
+function hasGraphicKind(
+  entity: Cesium.Entity,
+  kind: AircraftGraphicKind
+): boolean {
+  return (
+    (kind === "aircraft-billboard" &&
+      !!entity.billboard &&
+      !!entity.billboard.rotation) ||
+    (kind === "model" && !!entity.model) ||
+    (kind === "point" && !!entity.point)
+  );
+}
+
 function applyGraphics(
   entity: Cesium.Entity,
   visual: VisualFields,
-  isTracked: boolean,
+  useModel: boolean,
   is2D: boolean
 ) {
   entity.billboard = undefined;
   entity.point = undefined;
   entity.model = undefined;
 
-  if (is2D) {
+  const kind = aircraftGraphicKind(useModel, is2D);
+
+  if (kind === "aircraft-billboard") {
     entity.billboard = new Cesium.BillboardGraphics({
       image: getAircraftIconUrl(visual.typecode, visual.iconType),
       color: visual.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW,
@@ -62,18 +107,64 @@ function applyGraphics(
       horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
     });
-  } else if (isTracked) {
+  } else if (kind === "model") {
     entity.model = new Cesium.ModelGraphics({
-      uri: "/cesium/Assets/Cesium_Air.glb",
+      uri: "/models/tracked-aircraft.gltf",
+      scale: 75,
+      minimumPixelSize: 96,
+      color: Cesium.Color.YELLOW,
+      colorBlendMode: Cesium.ColorBlendMode.REPLACE,
+      silhouetteColor: Cesium.Color.CYAN,
+      silhouetteSize: 2,
+      heightReference: heightReferenceProperty(
+        modelHeightReference(visual.onGround)
+      ),
       maximumScale: 20000,
     });
   } else {
     entity.point = new Cesium.PointGraphics({
       pixelSize: 6,
+      heightReference: heightReferenceProperty(Cesium.HeightReference.NONE),
       color: visual.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW,
       outlineColor: Cesium.Color.BLACK,
       outlineWidth: 1,
     });
+  }
+}
+
+function updateGraphics(
+  entity: Cesium.Entity,
+  visual: VisualFields,
+  kind: AircraftGraphicKind
+) {
+  if (kind === "aircraft-billboard" && entity.billboard) {
+    entity.billboard.image = new Cesium.ConstantProperty(
+      getAircraftIconUrl(visual.typecode, visual.iconType)
+    );
+    entity.billboard.rotation = new Cesium.ConstantProperty(
+      -Cesium.Math.toRadians(visual.trueTrack ?? 0)
+    );
+    entity.billboard.color = new Cesium.ConstantProperty(
+      visual.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
+    );
+    entity.billboard.heightReference = heightReferenceProperty(
+      Cesium.HeightReference.NONE
+    );
+    entity.billboard.disableDepthTestDistance = new Cesium.ConstantProperty(
+      Number.POSITIVE_INFINITY
+    );
+  } else if (kind === "point" && entity.point) {
+    entity.point.color = new Cesium.ConstantProperty(
+      visual.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
+    );
+    entity.point.heightReference = heightReferenceProperty(
+      Cesium.HeightReference.NONE
+    );
+    entity.point.disableDepthTestDistance = new Cesium.ConstantProperty(0);
+  } else if (kind === "model" && entity.model) {
+    entity.model.heightReference = heightReferenceProperty(
+      modelHeightReference(visual.onGround)
+    );
   }
 }
 
@@ -128,7 +219,9 @@ export function useAircraftEntities() {
   );
   const lastSeenRef = useRef<Map<string, number>>(new Map());
   const sceneModeRef = useRef<Cesium.SceneMode>(Cesium.SceneMode.SCENE2D);
+  const repaintedSceneModeRef = useRef<Cesium.SceneMode | null>(null);
   const trackedIcaoRef = useRef<string | null>(null);
+  const selectedIcaoRef = useRef<string | null>(null);
 
   useEffect(() => {
     sceneModeRef.current = sceneMode;
@@ -137,14 +230,67 @@ export function useAircraftEntities() {
   // handler (below) so the entity property swap can happen on the same tick
   // Cesium activates camera follow.
 
+  const repaintAllGraphics = useCallback(
+    (mode: Cesium.SceneMode) => {
+      if (!viewer || mode === Cesium.SceneMode.MORPHING) return;
+      const is2D = mode === Cesium.SceneMode.SCENE2D;
+
+      viewer.entities.suspendEvents();
+      try {
+        for (const [icao, entity] of entitiesRef.current) {
+          const baseline = aircraftInterpolation.getBaseline(icao);
+          if (!baseline) continue;
+          const isTracked = icao === trackedIcaoRef.current;
+          const useModel = isTracked || icao === selectedIcaoRef.current;
+          applyGraphics(entity, baseline, useModel, is2D);
+
+          if (isTracked) {
+            entity.position = makeTrackedPosition(icao);
+            entity.orientation = is2D
+              ? undefined
+              : makeTrackedOrientation(icao);
+            positionPropsRef.current.delete(icao);
+          } else {
+            entity.orientation =
+              !is2D && useModel ? makeTrackedOrientation(icao) : undefined;
+            let prop = positionPropsRef.current.get(icao);
+            if (!prop) {
+              prop = new Cesium.ConstantPositionProperty(
+                baselineCartesian(baseline)
+              );
+              positionPropsRef.current.set(icao, prop);
+              entity.position = prop;
+            } else {
+              prop.setValue(baselineCartesian(baseline));
+            }
+          }
+        }
+      } finally {
+        viewer.entities.resumeEvents();
+      }
+    },
+    [viewer]
+  );
+
   // Scene mode + terrain
   useEffect(() => {
     if (!viewer) return;
     setSceneMode(viewer.scene.mode);
     sceneModeRef.current = viewer.scene.mode;
+    repaintedSceneModeRef.current = null;
+    repaintAllGraphics(viewer.scene.mode);
+    repaintedSceneModeRef.current = viewer.scene.mode;
 
-    const handler = () => {
+    const applySceneMode = () => {
       const mode = viewer.scene.mode;
+      if (mode === Cesium.SceneMode.MORPHING) return;
+      if (
+        sceneModeRef.current === mode &&
+        repaintedSceneModeRef.current === mode
+      ) {
+        return;
+      }
+
       setSceneMode(mode);
       sceneModeRef.current = mode;
 
@@ -156,13 +302,20 @@ export function useAircraftEntities() {
           viewer.terrainProvider = tp;
         });
       }
+
+      if (repaintedSceneModeRef.current !== mode) {
+        repaintAllGraphics(mode);
+        repaintedSceneModeRef.current = mode;
+      }
     };
 
-    viewer.scene.morphComplete.addEventListener(handler);
+    viewer.scene.morphComplete.addEventListener(applySceneMode);
+    viewer.scene.preRender.addEventListener(applySceneMode);
     return () => {
-      viewer.scene.morphComplete.removeEventListener(handler);
+      viewer.scene.morphComplete.removeEventListener(applySceneMode);
+      viewer.scene.preRender.removeEventListener(applySceneMode);
     };
-  }, [viewer]);
+  }, [repaintAllGraphics, viewer]);
 
   // Tracked entity sync. The property swap runs synchronously inside the
   // handler so Cesium's camera follow reads the CallbackPositionProperty on
@@ -182,20 +335,22 @@ export function useAircraftEntities() {
       const prev = trackedIcaoRef.current;
       if (prev === next) return;
 
-      const is2D = sceneModeRef.current === Cesium.SceneMode.SCENE2D;
+      const is2D = viewer.scene.mode === Cesium.SceneMode.SCENE2D;
       viewer.entities.suspendEvents();
       try {
         if (prev) {
           const entity = entitiesRef.current.get(prev);
           const baseline = aircraftInterpolation.getBaseline(prev);
           if (entity && baseline) {
-            applyGraphics(entity, baseline, false, is2D);
+            const useModel = prev === selectedIcaoRef.current;
+            applyGraphics(entity, baseline, useModel, is2D);
             const prop = new Cesium.ConstantPositionProperty(
               baselineCartesian(baseline)
             );
             positionPropsRef.current.set(prev, prop);
             entity.position = prop;
-            entity.orientation = undefined;
+            entity.orientation =
+              !is2D && useModel ? makeTrackedOrientation(prev) : undefined;
           }
         }
         if (next) {
@@ -227,17 +382,60 @@ export function useAircraftEntities() {
   // Selected entity sync
   useEffect(() => {
     if (!viewer) return;
+    const repaintSelectionChange = (icao: string | null) => {
+      if (!icao) return;
+      const entity = entitiesRef.current.get(icao);
+      const baseline = aircraftInterpolation.getBaseline(icao);
+      if (!entity || !baseline) return;
+
+      const is2D = viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+      const isTracked = icao === trackedIcaoRef.current;
+      const useModel = isTracked || icao === selectedIcaoRef.current;
+      applyGraphics(entity, baseline, useModel, is2D);
+
+      if (isTracked) {
+        entity.position = makeTrackedPosition(icao);
+        entity.orientation = is2D ? undefined : makeTrackedOrientation(icao);
+        positionPropsRef.current.delete(icao);
+        return;
+      }
+
+      let prop = positionPropsRef.current.get(icao);
+      if (!prop) {
+        prop = new Cesium.ConstantPositionProperty(baselineCartesian(baseline));
+        positionPropsRef.current.set(icao, prop);
+        entity.position = prop;
+      } else {
+        prop.setValue(baselineCartesian(baseline));
+      }
+      entity.orientation =
+        !is2D && useModel ? makeTrackedOrientation(icao) : undefined;
+    };
+
     const handler = () => {
       const sel = viewer.selectedEntity;
+      const prev = selectedIcaoRef.current;
+      let next: string | null = null;
       if (
         sel?.id &&
         typeof sel.id === "string" &&
         sel.id.startsWith("aircraft-")
       ) {
-        setSelectedIcao(sel.id.replace("aircraft-", ""));
-      } else {
-        setSelectedIcao(null);
+        next = sel.id.replace("aircraft-", "");
       }
+
+      if (prev === next) return;
+      selectedIcaoRef.current = next;
+
+      viewer.entities.suspendEvents();
+      try {
+        repaintSelectionChange(prev);
+        repaintSelectionChange(next);
+      } finally {
+        viewer.entities.resumeEvents();
+      }
+
+      setSelectedIcao(next);
     };
     viewer.selectedEntityChanged.addEventListener(handler);
     handler();
@@ -252,8 +450,9 @@ export function useAircraftEntities() {
   const applyBatch = useCallback(
     (fixes: AircraftState[], source: "global" | "regional" | "track") => {
       if (!viewer) return;
-      const is2D = sceneModeRef.current === Cesium.SceneMode.SCENE2D;
+      const is2D = viewer.scene.mode === Cesium.SceneMode.SCENE2D;
       const trackedIcaoLocal = trackedIcaoRef.current;
+      const selectedIcaoLocal = selectedIcaoRef.current;
       const now = performance.now();
 
       viewer.entities.suspendEvents();
@@ -263,13 +462,14 @@ export function useAircraftEntities() {
           lastSeenRef.current.set(ac.icao24, now);
 
           const isTracked = ac.icao24 === trackedIcaoLocal;
+          const useModel = isTracked || ac.icao24 === selectedIcaoLocal;
           let entity = entitiesRef.current.get(ac.icao24);
 
           if (!entity) {
             entity = viewer.entities.getOrCreateEntity(`aircraft-${ac.icao24}`);
             entitiesRef.current.set(ac.icao24, entity);
             entity.name = ac.callsign || ac.icao24;
-            applyGraphics(entity, ac, isTracked, is2D);
+            applyGraphics(entity, ac, useModel, is2D);
 
             if (isTracked) {
               entity.position = makeTrackedPosition(ac.icao24);
@@ -282,19 +482,35 @@ export function useAircraftEntities() {
               );
               positionPropsRef.current.set(ac.icao24, prop);
               entity.position = prop;
+              if (!is2D && useModel) {
+                entity.orientation = makeTrackedOrientation(ac.icao24);
+              }
             }
             continue;
           }
 
           // Existing entity. Keep cheap metadata fresh.
           entity.name = ac.callsign || ac.icao24;
+          const graphicKind = aircraftGraphicKind(useModel, is2D);
+          if (!hasGraphicKind(entity, graphicKind)) {
+            applyGraphics(entity, ac, useModel, is2D);
+          }
+          updateGraphics(entity, ac, graphicKind);
 
           if (isTracked) {
             // Tracked entity reads interpolation each frame via
-            // CallbackPositionProperty. Updating the baseline (already done
-            // by the data hook) is sufficient.
+            // CallbackPositionProperty. Updating the baseline (already done by
+            // the data hook) and mutable graphics above is sufficient.
+            entity.orientation = is2D
+              ? undefined
+              : (entity.orientation ?? makeTrackedOrientation(ac.icao24));
             continue;
           }
+
+          entity.orientation =
+            !is2D && useModel
+              ? (entity.orientation ?? makeTrackedOrientation(ac.icao24))
+              : undefined;
 
           let prop = positionPropsRef.current.get(ac.icao24);
           if (prop) {
@@ -304,20 +520,6 @@ export function useAircraftEntities() {
             prop = new Cesium.ConstantPositionProperty(aircraftCartesian(ac));
             positionPropsRef.current.set(ac.icao24, prop);
             entity.position = prop;
-          }
-
-          // Update mutable visuals so heading/onGround changes show up.
-          if (entity.billboard) {
-            entity.billboard.rotation = new Cesium.ConstantProperty(
-              -Cesium.Math.toRadians(ac.trueTrack ?? 0)
-            );
-            entity.billboard.color = new Cesium.ConstantProperty(
-              ac.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
-            );
-          } else if (entity.point) {
-            entity.point.color = new Cesium.ConstantProperty(
-              ac.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
-            );
           }
         }
 
@@ -380,33 +582,16 @@ export function useAircraftEntities() {
     onUpdate: onTrackUpdate,
   });
 
-  // Scene mode swap: rare event, repaint every entity for the new mode.
-  // Position properties (Constant for non-tracked, Callback for tracked)
-  // are preserved.
+  // Fallback for React-observed scene mode changes; Cesium's own preRender /
+  // morphComplete handlers above are the primary repaint path.
   const prevSceneModeRef = useRef<Cesium.SceneMode | null>(null);
   useEffect(() => {
     if (!viewer) return;
     if (prevSceneModeRef.current === sceneMode) return;
     prevSceneModeRef.current = sceneMode;
-    const is2D = sceneMode === Cesium.SceneMode.SCENE2D;
-
-    viewer.entities.suspendEvents();
-    try {
-      for (const [icao, entity] of entitiesRef.current) {
-        const baseline = aircraftInterpolation.getBaseline(icao);
-        if (!baseline) continue;
-        const isTracked = icao === trackedIcaoRef.current;
-        applyGraphics(entity, baseline, isTracked, is2D);
-        if (isTracked) {
-          entity.orientation = is2D ? undefined : makeTrackedOrientation(icao);
-        } else {
-          entity.orientation = undefined;
-        }
-      }
-    } finally {
-      viewer.entities.resumeEvents();
-    }
-  }, [sceneMode, viewer]);
+    repaintAllGraphics(sceneMode);
+    repaintedSceneModeRef.current = sceneMode;
+  }, [repaintAllGraphics, sceneMode, viewer]);
 
   return {
     sceneMode,

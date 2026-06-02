@@ -1,0 +1,84 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "Nexus tracked aircraft marker"
+  },
+  "extensionsUsed": ["KHR_materials_unlit"],
+  "extensionsRequired": ["KHR_materials_unlit"],
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [0]
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0
+    }
+  ],
+  "meshes": [
+    {
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0
+          },
+          "indices": 1,
+          "material": 0
+        }
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "tracked-aircraft-yellow",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [1, 0.9, 0.05, 1],
+        "metallicFactor": 0,
+        "roughnessFactor": 0.6
+      },
+      "extensions": {
+        "KHR_materials_unlit": {}
+      }
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "data:application/octet-stream;base64,CtcjvgrXI76amdm/CtcjPgrXI76amdm/CtcjPgrXIz6amdm/CtcjvgrXIz6amdm/CtcjvgrXI74AAABACtcjPgrXI74AAABACtcjPgrXIz4AAABACtcjvgrXIz4AAABAZmbGvwAAAAAAAIA+ZmbGPwAAAAAAAIA+zcyMPwAAAABmZia/zcyMvwAAAABmZia/AABAvwAAAAAAAKC/AABAPwAAAAAAAKC/zcwMPwAAAAAzM9O/zcwMvwAAAAAzM9O/AAAAAArXozzNzMy/AAAAAArXozxmZoa/AAAAAOxROD+ambm/BAAFAAYABAAGAAcAAQAAAAMAAQADAAIAAAAEAAcAAAAHAAMABQABAAIABQACAAYAAwAHAAYAAwAGAAIAAAABAAUAAAAFAAQACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAAAA=",
+      "byteLength": 332
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 228,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 228,
+      "byteLength": 102,
+      "target": 34963
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "byteOffset": 0,
+      "componentType": 5126,
+      "count": 19,
+      "type": "VEC3",
+      "min": [-1.55, -0.16, -1.7],
+      "max": [1.55, 0.72, 2]
+    },
+    {
+      "bufferView": 1,
+      "byteOffset": 0,
+      "componentType": 5123,
+      "count": 51,
+      "type": "SCALAR"
+    }
+  ]
+}
