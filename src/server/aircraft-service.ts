@@ -23,6 +23,7 @@ type Broadcaster = (channel: string, message: object) => void;
 interface PollerState {
   refs: number;
   intervalHandle: ReturnType<typeof setInterval> | null;
+  polling: boolean;
   lastSnapshot: AircraftSnapshot[] | null;
   lastTimestamp: number | null;
 }
@@ -30,6 +31,7 @@ interface PollerState {
 interface TrackPollerState {
   refs: number;
   intervalHandle: ReturnType<typeof setInterval> | null;
+  polling: boolean;
   lastSnapshot: AircraftSnapshot | null;
   lastTimestamp: number | null;
 }
@@ -37,6 +39,7 @@ interface TrackPollerState {
 interface RegionPollerState {
   refs: number;
   intervalHandle: ReturnType<typeof setInterval> | null;
+  polling: boolean;
   lastSnapshot: AircraftSnapshot[] | null;
   lastTimestamp: number | null;
   circle: FlightCircle;
@@ -45,6 +48,7 @@ interface RegionPollerState {
 const globalState: PollerState = {
   refs: 0,
   intervalHandle: null,
+  polling: false,
   lastSnapshot: null,
   lastTimestamp: null,
 };
@@ -66,6 +70,8 @@ async function pollGlobal(): Promise<void> {
     console.error(`Provider ${globalProvider.name} has no fetchGlobal`);
     return;
   }
+  if (globalState.polling) return;
+  globalState.polling = true;
   try {
     const aircraft = await globalProvider.fetchGlobal();
     if (aircraft.length === 0) return;
@@ -81,6 +87,8 @@ async function pollGlobal(): Promise<void> {
     }
   } catch (err) {
     console.error("Global poll error:", err);
+  } finally {
+    globalState.polling = false;
   }
 }
 
@@ -122,6 +130,8 @@ async function pollTrack(icao24: string): Promise<void> {
   }
   const state = trackStates.get(icao24);
   if (!state) return;
+  if (state.polling) return;
+  state.polling = true;
   try {
     const snap = await trackingProvider.fetchByIcao(icao24);
     if (!snap) return;
@@ -136,6 +146,8 @@ async function pollTrack(icao24: string): Promise<void> {
     }
   } catch (err) {
     console.error(`Track poll error for ${icao24}:`, err);
+  } finally {
+    state.polling = false;
   }
 }
 
@@ -146,6 +158,7 @@ export function acquireTrack(icao24: string): void {
     state = {
       refs: 0,
       intervalHandle: null,
+      polling: false,
       lastSnapshot: null,
       lastTimestamp: null,
     };
@@ -193,6 +206,8 @@ async function pollRegion(key: string): Promise<void> {
   }
   const state = regionStates.get(key);
   if (!state) return;
+  if (state.polling) return;
+  state.polling = true;
   try {
     const aircraft = await regionalProvider.fetchCircle(state.circle);
     state.lastSnapshot = aircraft;
@@ -207,6 +222,8 @@ async function pollRegion(key: string): Promise<void> {
     }
   } catch (err) {
     console.error(`Region poll error for ${key}:`, err);
+  } finally {
+    state.polling = false;
   }
 }
 
@@ -216,6 +233,7 @@ export function acquireRegion(key: string, circle: FlightCircle): void {
     state = {
       refs: 0,
       intervalHandle: null,
+      polling: false,
       lastSnapshot: null,
       lastTimestamp: null,
       circle,
