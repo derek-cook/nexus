@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { useWebSocket } from "./useWebSocket";
 import type { AircraftState } from "./useGlobalAircraft";
 import { aircraftInterpolation } from "../lib/aircraftInterpolation";
-import { snapCenter, type RegionCenter } from "../region-key";
+import {
+  snapCenter,
+  type RegionCenter,
+  type RegionCircle,
+} from "../region-key";
 
 interface RegionUpdateMessage {
   channel: string;
@@ -16,6 +20,7 @@ const RESUB_DEBOUNCE_MS = 500;
 
 interface Options {
   onBatch?: (fixes: AircraftState[], timestamp: number) => void;
+  preserveIcao24?: string | null;
 }
 
 // Thin transport: subscribe to the snapped regional channel, push fixes into
@@ -25,17 +30,22 @@ interface Options {
 export function useRegionalAircraft(
   center: RegionCenter | null,
   enabled: boolean,
-  { onBatch }: Options = {}
+  { onBatch, preserveIcao24 = null }: Options = {}
 ) {
   const ws = useWebSocket();
   const [aircraft, setAircraft] = useState<AircraftState[]>([]);
   const [lastUpdate, setLastUpdate] = useState<number | null>(null);
+  const [activeCircle, setActiveCircle] = useState<RegionCircle | null>(null);
   const currentChannelRef = useRef<string | null>(null);
 
   const onBatchRef = useRef(onBatch);
+  const preserveIcaoRef = useRef(preserveIcao24);
   useEffect(() => {
     onBatchRef.current = onBatch;
   }, [onBatch]);
+  useEffect(() => {
+    preserveIcaoRef.current = preserveIcao24;
+  }, [preserveIcao24]);
 
   // Filter region-update messages onto whatever channel is currently active.
   useEffect(() => {
@@ -48,7 +58,10 @@ export function useRegionalAircraft(
         aircraftInterpolation.updateFromFix(
           regionMsg.aircraft,
           regionMsg.timestamp,
-          { removeMissing: false }
+          {
+            removeMissing: false,
+            preserveIcao24: preserveIcaoRef.current,
+          }
         );
         setAircraft(regionMsg.aircraft);
         setLastUpdate(regionMsg.timestamp);
@@ -66,6 +79,7 @@ export function useRegionalAircraft(
         setAircraft([]);
         setLastUpdate(null);
       }
+      setActiveCircle(null);
       return;
     }
 
@@ -77,6 +91,7 @@ export function useRegionalAircraft(
         ws.unsubscribe(currentChannelRef.current);
       }
       currentChannelRef.current = snap.channel;
+      setActiveCircle(snap.circle);
       ws.send({
         type: "subscribe",
         channel: snap.channel,
@@ -100,6 +115,7 @@ export function useRegionalAircraft(
   return {
     aircraft,
     lastUpdate,
+    activeCircle,
     currentChannel: currentChannelRef.current,
   };
 }

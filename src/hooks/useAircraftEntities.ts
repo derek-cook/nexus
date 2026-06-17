@@ -379,6 +379,7 @@ export function useAircraftEntities() {
           for (const ac of fixes) inFix.add(ac.icao24);
           for (const [icao, entity] of entitiesRef.current) {
             if (inFix.has(icao)) continue;
+            if (icao === trackedIcaoLocal) continue;
             const lastSeen = lastSeenRef.current.get(icao) ?? 0;
             if (now - lastSeen <= REGIONAL_GRACE_MS) continue;
             viewer.entities.remove(entity);
@@ -400,7 +401,10 @@ export function useAircraftEntities() {
     (fixes: AircraftState[]) => applyBatch(fixes, "global"),
     [applyBatch]
   );
-  const global = useGlobalAircraft({ onBatch: onGlobalBatch });
+  const global = useGlobalAircraft({
+    onBatch: onGlobalBatch,
+    preserveIcao24: trackedIcao,
+  });
 
   const onRegionalBatch = useCallback(
     (fixes: AircraftState[]) => applyBatch(fixes, "regional"),
@@ -408,6 +412,7 @@ export function useAircraftEntities() {
   );
   const regional = useRegionalAircraft(center, regionalEnabled, {
     onBatch: onRegionalBatch,
+    preserveIcao24: trackedIcao,
   });
 
   const onTrackUpdate = useCallback(
@@ -467,6 +472,7 @@ export function useAircraftEntities() {
     trackedIcao,
     selectedIcao,
     regionalAircraft: regional.aircraft,
+    activeRegionCircle: regional.activeCircle,
     status: global.status,
     isSubscribed: global.isSubscribed,
     lastUpdate: Math.max(

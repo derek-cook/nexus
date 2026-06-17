@@ -33,20 +33,28 @@ const GLOBAL_CHANNEL = "aircraft:global";
 
 interface Options {
   onBatch?: (fixes: AircraftState[], timestamp: number) => void;
+  preserveIcao24?: string | null;
 }
 
 // Thin transport: subscribe to the global channel, push fixes straight into
 // the interpolation service (canonical worldwide snapshot — owns removal),
 // and fire onBatch so the entity manager can update Cesium imperatively.
 // No bulk aircraft array in React state.
-export function useGlobalAircraft({ onBatch }: Options = {}) {
+export function useGlobalAircraft({
+  onBatch,
+  preserveIcao24 = null,
+}: Options = {}) {
   const ws = useWebSocket();
   const [lastUpdate, setLastUpdate] = useState<number | null>(null);
 
   const onBatchRef = useRef(onBatch);
+  const preserveIcaoRef = useRef(preserveIcao24);
   useEffect(() => {
     onBatchRef.current = onBatch;
   }, [onBatch]);
+  useEffect(() => {
+    preserveIcaoRef.current = preserveIcao24;
+  }, [preserveIcao24]);
 
   useEffect(() => {
     const removeListener = ws.addMessageListener((msg) => {
@@ -58,7 +66,10 @@ export function useGlobalAircraft({ onBatch }: Options = {}) {
         aircraftInterpolation.updateFromFix(
           aircraftMsg.aircraft,
           aircraftMsg.timestamp,
-          { removeMissing: true }
+          {
+            removeMissing: true,
+            preserveIcao24: preserveIcaoRef.current,
+          }
         );
         setLastUpdate(aircraftMsg.timestamp);
         onBatchRef.current?.(aircraftMsg.aircraft, aircraftMsg.timestamp);
