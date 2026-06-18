@@ -108,6 +108,21 @@ function applyGraphics(
   }
 }
 
+function updateMutableGraphics(entity: Cesium.Entity, visual: VisualFields) {
+  if (entity.billboard) {
+    entity.billboard.rotation = new Cesium.ConstantProperty(
+      -Cesium.Math.toRadians(visual.trueTrack ?? 0)
+    );
+    entity.billboard.color = new Cesium.ConstantProperty(
+      visual.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
+    );
+  } else if (entity.point) {
+    entity.point.color = new Cesium.ConstantProperty(
+      visual.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
+    );
+  }
+}
+
 function makeTrackedPosition(icao24: string): Cesium.CallbackPositionProperty {
   return new Cesium.CallbackPositionProperty((time, result) => {
     if (!time) return undefined;
@@ -344,6 +359,7 @@ export function useAircraftEntities() {
                 groundHeightReference(ac.onGround)
               );
             }
+            updateMutableGraphics(entity, ac);
             continue;
           }
 
@@ -360,18 +376,7 @@ export function useAircraftEntities() {
           }
 
           // Update mutable visuals so heading/onGround changes show up.
-          if (entity.billboard) {
-            entity.billboard.rotation = new Cesium.ConstantProperty(
-              -Cesium.Math.toRadians(ac.trueTrack ?? 0)
-            );
-            entity.billboard.color = new Cesium.ConstantProperty(
-              ac.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
-            );
-          } else if (entity.point) {
-            entity.point.color = new Cesium.ConstantProperty(
-              ac.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
-            );
-          }
+          updateMutableGraphics(entity, ac);
         }
 
         if (source === "global") {
