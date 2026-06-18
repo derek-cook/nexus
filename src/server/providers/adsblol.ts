@@ -45,16 +45,18 @@ const HOST = "api.adsb.lol";
 const BASE = `https://${HOST}/v2`;
 const DNS_CACHE_MS = 5 * 60_000;
 const REQUEST_TIMEOUT_MS =
-  Number(process.env.ADSBLOL_REQUEST_TIMEOUT_MS) || 8_000;
+  Number(process.env.ADSBLOL_REQUEST_TIMEOUT_MS) || 1_500;
 const IP_FAMILY_MODE = parseIpFamilyMode(
   process.env.ADSBLOL_IP_FAMILY,
-  process.env.ADSBLOL_FORCE_IPV4
+  process.env.ADSBLOL_FORCE_IPV4,
+  process.env.BUN_FEATURE_FLAG_DISABLE_IPV6
 );
 
 async function fetchAdsbLol(
   operation: string,
   url: string
 ): Promise<AdsbLolResponse | null> {
+  console.log(`fetching ${url} with mode ${IP_FAMILY_MODE}`);
   const result = await fetchWithIpFamilyFallback({
     operation,
     url,

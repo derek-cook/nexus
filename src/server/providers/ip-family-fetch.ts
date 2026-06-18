@@ -43,7 +43,8 @@ const hostStates = new Map<string, HostState>();
 
 export function parseIpFamilyMode(
   modeValue: string | undefined,
-  legacyForceIpv4: string | undefined
+  legacyForceIpv4: string | undefined,
+  disableIpv6: string | undefined = undefined
 ): IpFamilyMode {
   const mode = modeValue?.toLowerCase();
   if (mode === "4" || mode === "ipv4") return "4";
@@ -53,6 +54,8 @@ export function parseIpFamilyMode(
   // Legacy override from the previous IPv4-only workaround.
   if (legacyForceIpv4 === "true") return "4";
   if (legacyForceIpv4 === "false") return "system";
+
+  if (disableIpv6 === "1") return "4";
 
   return "auto";
 }
