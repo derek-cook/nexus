@@ -45,7 +45,7 @@ const HOST = "api.adsb.lol";
 const BASE = `https://${HOST}/v2`;
 const DNS_CACHE_MS = 5 * 60_000;
 const REQUEST_TIMEOUT_MS =
-  Number(process.env.ADSBLOL_REQUEST_TIMEOUT_MS) || 1_500;
+  Number(process.env.ADSBLOL_REQUEST_TIMEOUT_MS) || 8_000;
 const IP_FAMILY_MODE = parseIpFamilyMode(
   process.env.ADSBLOL_IP_FAMILY,
   process.env.ADSBLOL_FORCE_IPV4,
@@ -57,32 +57,53 @@ async function fetchAdsbLol(
   url: string
 ): Promise<AdsbLolResponse | null> {
   console.log(`fetching ${url} with mode ${IP_FAMILY_MODE}`);
-  const result = await fetchWithIpFamilyFallback({
-    operation,
-    url,
-    host: HOST,
-    mode: IP_FAMILY_MODE,
-    timeoutMs: REQUEST_TIMEOUT_MS,
-    dnsCacheMs: DNS_CACHE_MS,
-    headers: { accept: "application/json" },
-  });
-  if (!result) return null;
+  const startedAt = performance.now();
+  let result: Awaited<ReturnType<typeof fetchWithIpFamilyFallback>> = null;
 
-  if (!result.response.ok) {
-    const body = await result.response.text();
-    console.error(`adsb.lol ${operation} failed`, {
+  try {
+    result = await fetchWithIpFamilyFallback({
+      operation,
       url,
-      requestUrl: result.requestUrl,
-      family: result.family,
-      status: result.response.status,
-      statusText: result.response.statusText,
-      headers: responseHeaders(result.response),
-      body: body.slice(0, 500),
+      host: HOST,
+      mode: IP_FAMILY_MODE,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      dnsCacheMs: DNS_CACHE_MS,
+      headers: { accept: "application/json" },
     });
-    return null;
-  }
+    if (!result) return null;
 
-  return result.response.json();
+    if (!result.response.ok) {
+      const body = await result.response.text();
+      console.error(`adsb.lol ${operation} failed`, {
+        url,
+        requestUrl: result.requestUrl,
+        family: result.family,
+        status: result.response.status,
+        statusText: result.response.statusText,
+        headers: responseHeaders(result.response),
+        body: body.slice(0, 500),
+      });
+      return null;
+    }
+
+    return await result.response.json();
+  } finally {
+    const durationMs = Math.round(performance.now() - startedAt);
+    if (result) {
+      console.log(`adsb.lol ${operation} request took ${durationMs}ms`, {
+        url,
+        requestUrl: result.requestUrl,
+        family: result.family,
+        status: result.response.status,
+      });
+    } else {
+      console.warn(`adsb.lol ${operation} request took ${durationMs}ms`, {
+        url,
+        mode: IP_FAMILY_MODE,
+        status: "no-response",
+      });
+    }
+  }
 }
 
 // Map ADS-B Mode-S emitter category strings (e.g. "A2") to the integer

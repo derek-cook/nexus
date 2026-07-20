@@ -19,7 +19,7 @@
     "@radix-ui/react-slot": "^1.2.3",
     "@tanstack/react-query": "^5.60.0",
     "@tanstack/react-router": "^1.110.0",
-    "cesium": "^1.141.0",
+    "cesium": "^1.143.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.545.0",
