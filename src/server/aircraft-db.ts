@@ -1,6 +1,9 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const DATA_DIR = join(import.meta.dir, "..", "..", "data");
+// Resolved from the working directory (project root in dev and prod) rather
+// than the module path, which is meaningless once nitro bundles the server.
+const DATA_DIR = process.env.AIRCRAFT_DATA_DIR ?? join(process.cwd(), "data");
 const JSON_PATH = join(DATA_DIR, "aircraft-db.json");
 const CSV_PATH = join(DATA_DIR, "aircraftDatabase.csv");
 
@@ -68,10 +71,14 @@ function classifyAircraft(icaoClass: string): string {
 
 // Load from preprocessed JSON
 async function loadFromJSON(): Promise<boolean> {
-  const file = Bun.file(JSON_PATH);
-  if (!(await file.exists())) return false;
+  let text: string;
+  try {
+    text = await readFile(JSON_PATH, "utf8");
+  } catch {
+    return false;
+  }
 
-  const data: Record<string, AircraftMeta> = await file.json();
+  const data: Record<string, AircraftMeta> = JSON.parse(text);
   for (const [icao24, meta] of Object.entries(data)) {
     db.set(icao24, meta);
   }
@@ -81,11 +88,14 @@ async function loadFromJSON(): Promise<boolean> {
 
 // Fallback: parse raw CSV and generate JSON for next time
 async function loadFromCSV(): Promise<boolean> {
-  const file = Bun.file(CSV_PATH);
-  if (!(await file.exists())) return false;
+  let csvText: string;
+  try {
+    csvText = await readFile(CSV_PATH, "utf8");
+  } catch {
+    return false;
+  }
 
   console.log("Aircraft DB: JSON not found, parsing raw CSV...");
-  const csvText = await file.text();
   const lines = csvText.split("\n");
 
   const headerLine = lines[0];
@@ -122,7 +132,7 @@ async function loadFromCSV(): Promise<boolean> {
   }
 
   // Write JSON for next time
-  await Bun.write(JSON_PATH, JSON.stringify(jsonData));
+  await writeFile(JSON_PATH, JSON.stringify(jsonData));
   console.log(
     `Aircraft DB: parsed ${db.size} entries from CSV, wrote JSON cache`
   );
@@ -132,10 +142,11 @@ async function loadFromCSV(): Promise<boolean> {
 export async function initAircraftDb(): Promise<void> {
   if (await loadFromJSON()) return;
   if (await loadFromCSV()) return;
+  // Enrichment degrades to ADS-B category classification when the DB is
+  // missing, so serve anyway instead of killing the process.
   console.error(
-    "Aircraft DB: no database files found. Run: bun run download-aircraft-db && bun run preprocess-aircraft-db"
+    "Aircraft DB: no database files found. Run: npm run download-aircraft-db && npm run preprocess-aircraft-db"
   );
-  process.exit(1);
 }
 
 export function getAircraftMeta(icao24: string): AircraftMeta | null {

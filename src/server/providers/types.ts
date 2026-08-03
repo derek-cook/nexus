@@ -14,8 +14,7 @@ export interface FlightCircle {
 }
 
 // Provider-agnostic aircraft state. Fields are nullable because not every
-// provider supplies every field (e.g. adsb.lol has no originCountry, OpenSky
-// has no per-aircraft distance/bearing).
+// provider supplies every field (e.g. adsb.lol has no originCountry).
 export interface AircraftSnapshot {
   icao24: string;
   callsign: string | null;
@@ -40,9 +39,8 @@ export interface AircraftSnapshot {
 
 export interface FlightDataProvider {
   name: string;
-  fetchGlobal?(): Promise<AircraftSnapshot[]>;
   fetchCircle?(circle: FlightCircle): Promise<AircraftSnapshot[]>;
   fetchByIcao?(icao24: string): Promise<AircraftSnapshot | null>;
 }
 
-export type ProviderRole = "global" | "regional" | "tracking";
+export type ProviderRole = "regional" | "tracking";

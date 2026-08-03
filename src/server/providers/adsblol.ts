@@ -37,6 +37,43 @@ const FT_TO_M = 0.3048;
 const KT_TO_MPS = 0.514444;
 const FPM_TO_MPS = 0.00508;
 const BASE = "https://api.adsb.lol/v2";
+const REQUEST_TIMEOUT_MS =
+  Number(process.env.ADSBLOL_REQUEST_TIMEOUT_MS) || 8_000;
+
+async function fetchAdsbLol(
+  operation: string,
+  url: string
+): Promise<AdsbLolResponse | null> {
+  const startedAt = performance.now();
+  let status = "no-response";
+
+  try {
+    const response = await fetch(url, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    status = String(response.status);
+
+    if (!response.ok) {
+      const body = await response.text();
+      console.error(`adsb.lol ${operation} failed`, {
+        url,
+        status: response.status,
+        statusText: response.statusText,
+        body: body.slice(0, 500),
+      });
+      return null;
+    }
+
+    return await response.json();
+  } finally {
+    const durationMs = Math.round(performance.now() - startedAt);
+    console.log(`adsb.lol ${operation} request took ${durationMs}ms`, {
+      url,
+      status,
+    });
+  }
+}
 
 // Map ADS-B Mode-S emitter category strings (e.g. "A2") to the integer
 // numbering used by OpenSky and our local aircraft-db classifyByCategory.
@@ -102,18 +139,15 @@ async function fetchCircle(circle: FlightCircle): Promise<AircraftSnapshot[]> {
   const radius = Math.min(circle.radiusNm, 250);
   const url = `${BASE}/lat/${circle.lat}/lon/${circle.lon}/dist/${radius}`;
   try {
-    const response = await fetch(url, {
-      headers: { accept: "application/json" },
-    });
-    if (!response.ok) {
-      console.error(`adsb.lol fetchCircle ${response.status}: ${url}`);
-      return [];
-    }
-    const data: AdsbLolResponse = await response.json();
+    const data = await fetchAdsbLol("fetchCircle", url);
+    if (!data) return [];
     const mapped = (data.ac ?? []).map((ac) => mapAdsbAircraft(ac, data.now));
     return enrichWithMetadata(mapped);
   } catch (err) {
-    console.error("adsb.lol fetchCircle error:", err);
+    console.error(`adsb.lol fetchCircle error after ${REQUEST_TIMEOUT_MS}ms`, {
+      url,
+      error: err,
+    });
     return [];
   }
 }
@@ -121,21 +155,18 @@ async function fetchCircle(circle: FlightCircle): Promise<AircraftSnapshot[]> {
 async function fetchByIcao(icao24: string): Promise<AircraftSnapshot | null> {
   const url = `${BASE}/hex/${icao24.toLowerCase()}`;
   try {
-    const response = await fetch(url, {
-      headers: { accept: "application/json" },
-    });
-    if (!response.ok) {
-      console.error(`adsb.lol fetchByIcao ${response.status}: ${url}`);
-      return null;
-    }
-    const data: AdsbLolResponse = await response.json();
+    const data = await fetchAdsbLol("fetchByIcao", url);
+    if (!data) return null;
     const ac = data.ac?.[0];
     if (!ac) return null;
     const snap = mapAdsbAircraft(ac, data.now);
     enrichWithMetadata([snap]);
     return snap;
   } catch (err) {
-    console.error("adsb.lol fetchByIcao error:", err);
+    console.error(`adsb.lol fetchByIcao error after ${REQUEST_TIMEOUT_MS}ms`, {
+      url,
+      error: err,
+    });
     return null;
   }
 }

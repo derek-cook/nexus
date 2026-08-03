@@ -5,7 +5,7 @@
  */
 
 import * as Cesium from "cesium";
-import type { AircraftState } from "../hooks/useGlobalAircraft";
+import type { AircraftState } from "../types/aircraft";
 import { projectPosition, type GeoPosition } from "./geoMath";
 
 /** Baseline state captured from an API fix */
@@ -51,17 +51,29 @@ class AircraftInterpolationService {
    * @param removeMissing When true (e.g. for the global channel which sends a
    *   full worldwide snapshot), baselines absent from `aircraft` are deleted.
    *   Regional and tracked updates pass `false` so they only refresh / add.
+   * @param preserveIcao24 Prevents lower-cadence sources from overwriting or
+   *   deleting the authoritative baseline while that aircraft is tracked.
    */
   updateFromFix(
     aircraft: AircraftState[],
     fixTime: number = Date.now(),
-    { removeMissing = false }: { removeMissing?: boolean } = {}
+    {
+      removeMissing = false,
+      preserveIcao24 = null,
+    }: { removeMissing?: boolean; preserveIcao24?: string | null } = {}
   ): void {
+    const preservedIcao = preserveIcao24?.toLowerCase() ?? null;
     const currentIds = new Set<string>();
     for (const ac of aircraft) {
       if (ac.latitude === null || ac.longitude === null) continue;
 
       currentIds.add(ac.icao24);
+      if (
+        ac.icao24.toLowerCase() === preservedIcao &&
+        this.baselines.has(ac.icao24)
+      ) {
+        continue;
+      }
 
       let altitude = ac.geoAltitude ?? ac.baroAltitude ?? 0;
       if (ac.onGround) altitude = 0;
@@ -87,6 +99,7 @@ class AircraftInterpolationService {
 
     if (removeMissing) {
       for (const icao24 of this.baselines.keys()) {
+        if (icao24.toLowerCase() === preservedIcao) continue;
         if (!currentIds.has(icao24)) {
           this.baselines.delete(icao24);
         }

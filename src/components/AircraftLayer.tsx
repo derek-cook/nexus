@@ -2,11 +2,18 @@ import { useCallback } from "react";
 import { useCesium } from "resium";
 import { useAircraftEntities } from "../hooks/useAircraftEntities";
 import { AircraftSidebar } from "./AircraftSidebar";
+import { RegionIndicator } from "./RegionIndicator";
 
 export function AircraftLayer() {
   const { viewer } = useCesium();
-  const { selectedIcao, regionalAircraft, status, lastUpdate, isSubscribed } =
-    useAircraftEntities();
+  const {
+    selectedIcao,
+    regionalAircraft,
+    activeRegionCircle,
+    status,
+    lastUpdate,
+    isSubscribed,
+  } = useAircraftEntities();
 
   const handleSelect = useCallback(
     (icao24: string) => {
@@ -18,13 +25,16 @@ export function AircraftLayer() {
   );
 
   return (
-    <AircraftSidebar
-      aircraft={regionalAircraft}
-      selectedIcao24={selectedIcao}
-      onSelectAircraft={handleSelect}
-      status={status}
-      lastUpdate={lastUpdate}
-      isSubscribed={isSubscribed}
-    />
+    <>
+      <RegionIndicator circle={activeRegionCircle} />
+      <AircraftSidebar
+        aircraft={regionalAircraft}
+        selectedIcao24={selectedIcao}
+        onSelectAircraft={handleSelect}
+        status={status}
+        lastUpdate={lastUpdate}
+        isSubscribed={isSubscribed}
+      />
+    </>
   );
 }

@@ -131,11 +131,6 @@ async function simulateLatency(): Promise<void> {
 
 export const mockProvider: FlightDataProvider = {
   name: "mock",
-  async fetchGlobal() {
-    await simulateLatency();
-    console.log("[MOCK] fetchGlobal");
-    return generateMockAircraft(MOCK_BOUNDS);
-  },
   async fetchCircle(_circle: FlightCircle) {
     await simulateLatency();
     console.log("[MOCK] fetchCircle");

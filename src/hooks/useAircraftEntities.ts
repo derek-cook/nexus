@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCesium } from "resium";
 import * as Cesium from "cesium";
-import { useGlobalAircraft, type AircraftState } from "./useGlobalAircraft";
+import type { AircraftState } from "../types/aircraft";
 import { useRegionalAircraft } from "./useRegionalAircraft";
 import { useTrackedAircraft } from "./useTrackedAircraft";
 import { useViewportBounds } from "./useViewportBounds";
@@ -11,10 +11,10 @@ import {
 } from "../lib/aircraftInterpolation";
 import { getAircraftIconUrl } from "../lib/aircraftIcons";
 
-// Grace window: a globally-missing aircraft is kept around if regional or
-// track touched it within this window. Prevents the user's viewport
-// aircraft from flickering on the worldwide global poll.
-const REGIONAL_GRACE_MS = 30_000;
+// Regional polls are additive, so entity removal is time-based: anything not
+// seen in any batch for this long is swept (covers aircraft leaving the
+// region and regions panned away from). The tracked aircraft is exempt.
+const STALE_ENTITY_MS = 60_000;
 
 // Validation mode: subscribe directly to a known-flying icao24 via the
 // track channel only (global + regional disabled). On the first track fix
@@ -30,10 +30,40 @@ interface VisualFields {
   trueTrack: number | null;
 }
 
-function aircraftCartesian(ac: AircraftState): Cesium.Cartesian3 {
-  let altitude = ac.geoAltitude ?? ac.baroAltitude ?? 0;
-  if (ac.onGround) altitude = 0;
+// Position for non-tracked aircraft. Airborne aircraft use their reported
+// altitude as height above the ellipsoid. Landed aircraft are seated on the
+// terrain surface by reading the loaded terrain height: forcing them to
+// ellipsoid height 0 would bury them underground at high-elevation airports
+// (e.g. Denver at ~1655m).
+//
+// We read the terrain height instead of setting the graphic's heightReference
+// to CLAMP_TO_GROUND on purpose: a clamped entity `point` is silently
+// re-rendered by Cesium as a generated-texture billboard (see PointVisualizer),
+// which draws visibly larger than the GPU point primitive used for airborne
+// aircraft. Keeping heightReference NONE keeps both rendering as point
+// primitives at a consistent size.
+function aircraftCartesian(
+  ac: AircraftState,
+  globe: Cesium.Globe
+): Cesium.Cartesian3 {
+  let altitude: number;
+  if (ac.onGround) {
+    const carto = Cesium.Cartographic.fromDegrees(ac.longitude!, ac.latitude!);
+    altitude = globe.getHeight(carto) ?? 0;
+  } else {
+    altitude = ac.geoAltitude ?? ac.baroAltitude ?? 0;
+  }
   return Cesium.Cartesian3.fromDegrees(ac.longitude!, ac.latitude!, altitude);
+}
+
+// The tracked aircraft is a glTF model, which has no point→billboard size
+// quirk, so it clamps to terrain via heightReference. Forcing its position to
+// ellipsoid height 0 would otherwise bury it underground at high-elevation
+// airports.
+function groundHeightReference(onGround: boolean): Cesium.HeightReference {
+  return onGround
+    ? Cesium.HeightReference.CLAMP_TO_GROUND
+    : Cesium.HeightReference.NONE;
 }
 
 function baselineCartesian(b: AircraftBaseline): Cesium.Cartesian3 {
@@ -66,6 +96,7 @@ function applyGraphics(
     entity.model = new Cesium.ModelGraphics({
       uri: "/models/Cesium_Air.glb",
       maximumScale: 20000,
+      heightReference: groundHeightReference(visual.onGround),
     });
   } else {
     entity.point = new Cesium.PointGraphics({
@@ -74,6 +105,21 @@ function applyGraphics(
       outlineColor: Cesium.Color.BLACK,
       outlineWidth: 1,
     });
+  }
+}
+
+function updateMutableGraphics(entity: Cesium.Entity, visual: VisualFields) {
+  if (entity.billboard) {
+    entity.billboard.rotation = new Cesium.ConstantProperty(
+      -Cesium.Math.toRadians(visual.trueTrack ?? 0)
+    );
+    entity.billboard.color = new Cesium.ConstantProperty(
+      visual.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
+    );
+  } else if (entity.point) {
+    entity.point.color = new Cesium.ConstantProperty(
+      visual.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
+    );
   }
 }
 
@@ -126,6 +172,12 @@ export function useAircraftEntities() {
   const positionPropsRef = useRef<Map<string, Cesium.ConstantPositionProperty>>(
     new Map()
   );
+  // Latest visual fields per entity, kept alive for the entity's full lifetime
+  // (including the grace window) — unlike interpolation baselines, which the
+  // global poll prunes the instant an aircraft leaves a snapshot. The scene-mode
+  // repaint reads this so grace-window entities still get redrawn for the new
+  // mode instead of keeping stale graphics.
+  const visualsRef = useRef<Map<string, VisualFields>>(new Map());
   const lastSeenRef = useRef<Map<string, number>>(new Map());
   const sceneModeRef = useRef<Cesium.SceneMode>(Cesium.SceneMode.SCENE2D);
   const trackedIcaoRef = useRef<string | null>(null);
@@ -247,13 +299,14 @@ export function useAircraftEntities() {
   }, [viewer]);
 
   // Imperative batch application — the hot path. Touches only the entities
-  // mentioned in `fixes`. The global source additionally sweeps stale
-  // entities (and their baselines) using the lastSeen grace window.
+  // mentioned in `fixes`. Regional batches additionally sweep entities (and
+  // their baselines) that no source has refreshed within STALE_ENTITY_MS.
   const applyBatch = useCallback(
-    (fixes: AircraftState[], source: "global" | "regional" | "track") => {
+    (fixes: AircraftState[], source: "regional" | "track") => {
       if (!viewer) return;
       const is2D = sceneModeRef.current === Cesium.SceneMode.SCENE2D;
       const trackedIcaoLocal = trackedIcaoRef.current;
+      const globe = viewer.scene.globe;
       const now = performance.now();
 
       viewer.entities.suspendEvents();
@@ -261,6 +314,12 @@ export function useAircraftEntities() {
         for (const ac of fixes) {
           if (ac.latitude === null || ac.longitude === null) continue;
           lastSeenRef.current.set(ac.icao24, now);
+          visualsRef.current.set(ac.icao24, {
+            typecode: ac.typecode,
+            iconType: ac.iconType,
+            onGround: ac.onGround,
+            trueTrack: ac.trueTrack,
+          });
 
           const isTracked = ac.icao24 === trackedIcaoLocal;
           let entity = entitiesRef.current.get(ac.icao24);
@@ -278,7 +337,7 @@ export function useAircraftEntities() {
               }
             } else {
               const prop = new Cesium.ConstantPositionProperty(
-                aircraftCartesian(ac)
+                aircraftCartesian(ac, globe)
               );
               positionPropsRef.current.set(ac.icao24, prop);
               entity.position = prop;
@@ -292,45 +351,43 @@ export function useAircraftEntities() {
           if (isTracked) {
             // Tracked entity reads interpolation each frame via
             // CallbackPositionProperty. Updating the baseline (already done
-            // by the data hook) is sufficient.
+            // by the data hook) is sufficient for position, but the model's
+            // height reference must still flip on a landing/takeoff so a
+            // landed plane clamps to the runway instead of sinking underground.
+            if (entity.model) {
+              entity.model.heightReference = new Cesium.ConstantProperty(
+                groundHeightReference(ac.onGround)
+              );
+            }
+            updateMutableGraphics(entity, ac);
             continue;
           }
 
           let prop = positionPropsRef.current.get(ac.icao24);
           if (prop) {
-            prop.setValue(aircraftCartesian(ac));
+            prop.setValue(aircraftCartesian(ac, globe));
           } else {
             // Entity was previously tracked; rebuild constant property.
-            prop = new Cesium.ConstantPositionProperty(aircraftCartesian(ac));
+            prop = new Cesium.ConstantPositionProperty(
+              aircraftCartesian(ac, globe)
+            );
             positionPropsRef.current.set(ac.icao24, prop);
             entity.position = prop;
           }
 
           // Update mutable visuals so heading/onGround changes show up.
-          if (entity.billboard) {
-            entity.billboard.rotation = new Cesium.ConstantProperty(
-              -Cesium.Math.toRadians(ac.trueTrack ?? 0)
-            );
-            entity.billboard.color = new Cesium.ConstantProperty(
-              ac.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
-            );
-          } else if (entity.point) {
-            entity.point.color = new Cesium.ConstantProperty(
-              ac.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
-            );
-          }
+          updateMutableGraphics(entity, ac);
         }
 
-        if (source === "global") {
-          const inFix = new Set<string>();
-          for (const ac of fixes) inFix.add(ac.icao24);
+        if (source === "regional") {
           for (const [icao, entity] of entitiesRef.current) {
-            if (inFix.has(icao)) continue;
+            if (icao === trackedIcaoLocal) continue;
             const lastSeen = lastSeenRef.current.get(icao) ?? 0;
-            if (now - lastSeen <= REGIONAL_GRACE_MS) continue;
+            if (now - lastSeen <= STALE_ENTITY_MS) continue;
             viewer.entities.remove(entity);
             entitiesRef.current.delete(icao);
             positionPropsRef.current.delete(icao);
+            visualsRef.current.delete(icao);
             lastSeenRef.current.delete(icao);
             aircraftInterpolation.remove(icao);
           }
@@ -342,18 +399,13 @@ export function useAircraftEntities() {
     [viewer]
   );
 
-  const onGlobalBatch = useCallback(
-    (fixes: AircraftState[]) => applyBatch(fixes, "global"),
-    [applyBatch]
-  );
-  const global = useGlobalAircraft({ onBatch: onGlobalBatch });
-
   const onRegionalBatch = useCallback(
     (fixes: AircraftState[]) => applyBatch(fixes, "regional"),
     [applyBatch]
   );
   const regional = useRegionalAircraft(center, regionalEnabled, {
     onBatch: onRegionalBatch,
+    preserveIcao24: trackedIcao,
   });
 
   const onTrackUpdate = useCallback(
@@ -393,10 +445,10 @@ export function useAircraftEntities() {
     viewer.entities.suspendEvents();
     try {
       for (const [icao, entity] of entitiesRef.current) {
-        const baseline = aircraftInterpolation.getBaseline(icao);
-        if (!baseline) continue;
+        const visual = visualsRef.current.get(icao);
+        if (!visual) continue;
         const isTracked = icao === trackedIcaoRef.current;
-        applyGraphics(entity, baseline, isTracked, is2D);
+        applyGraphics(entity, visual, isTracked, is2D);
         if (isTracked) {
           entity.orientation = is2D ? undefined : makeTrackedOrientation(icao);
         } else {
@@ -413,12 +465,9 @@ export function useAircraftEntities() {
     trackedIcao,
     selectedIcao,
     regionalAircraft: regional.aircraft,
-    status: global.status,
-    isSubscribed: global.isSubscribed,
-    lastUpdate: Math.max(
-      global.lastUpdate ?? 0,
-      regional.lastUpdate ?? 0,
-      tracked.lastUpdate ?? 0
-    ),
+    activeRegionCircle: regional.activeCircle,
+    status: regional.status,
+    isSubscribed: regional.isActive,
+    lastUpdate: Math.max(regional.lastUpdate ?? 0, tracked.lastUpdate ?? 0),
   };
 }

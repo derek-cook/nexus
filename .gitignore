@@ -1,9 +1,12 @@
-# dependencies (bun install)
+# dependencies
 node_modules
 
 # output
 out
 dist
+.output
+.tanstack
+.nitro
 *.tgz
 
 # code coverage
