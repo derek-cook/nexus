@@ -16,6 +16,11 @@ import { getAircraftIconUrl } from "../lib/aircraftIcons";
 // region and regions panned away from). The tracked aircraft is exempt.
 const STALE_ENTITY_MS = 60_000;
 
+// Camera height, in metres, a 2D tracking session settles at. In 2D the
+// orthographic frustum width is the camera height (Camera.setView maps one to
+// the other), so this is also how much map ends up visible across the viewport.
+const TRACK_2D_HEIGHT = 15_000;
+
 // Validation mode: subscribe directly to a known-flying icao24 via the
 // track channel only (global + regional disabled). On the first track fix
 // the orchestration hook auto-engages viewer.trackedEntity so the camera
@@ -155,6 +160,70 @@ function makeTrackedOrientation(icao24: string): Cesium.CallbackProperty {
   }, false);
 }
 
+// In 2D the camera height is the orthographic frustum width, so setting the
+// zoom is setting the frustum. Aspect ratio is carried over from whatever the
+// frustum currently holds (the canvas is the fallback for a degenerate one).
+function set2DZoom(camera: Cesium.Camera, canvas: HTMLCanvasElement): void {
+  const frustum = camera.frustum;
+  if (!(frustum instanceof Cesium.OrthographicOffCenterFrustum)) return;
+  // Cesium types these as optional; in 2D they are always populated.
+  const right = frustum.right ?? 0;
+  const top = frustum.top ?? 0;
+  const ratio =
+    right > 0 ? top / right : canvas.clientHeight / canvas.clientWidth;
+  frustum.right = TRACK_2D_HEIGHT / 2;
+  frustum.left = -frustum.right;
+  frustum.top = frustum.right * ratio;
+  frustum.bottom = -frustum.top;
+}
+
+// Cesium frames a newly tracked entity from its bounding sphere. In 2D the
+// aircraft is a billboard, and a billboard's bounding sphere has radius 0, so
+// Camera falls back to its 100 m MINIMUM_ZOOM — the map lands at street level.
+// The framing runs from the clock tick after `trackedEntity` is assigned, so it
+// can only be undone afterwards, and no camera state says whether it has
+// happened yet.
+//
+// So we set our zoom up front and then treat the frustum width as a sentinel:
+// over the next few frames the only thing that changes it is Cesium's framing,
+// so a width that is no longer ours means the framing just landed — restore the
+// width and stop watching. If it never lands (Cesium skips the framing when the
+// bounding sphere isn't available) the up-front value was already right, and the
+// budget retires the listener. Comparing against the previous session's zoom
+// instead would be ambiguous: switching aircraft without touching the zoom
+// leaves the width already at the target, which reads as "nothing to do" one
+// frame before Cesium narrows it.
+//
+// preUpdate is deliberate: CesiumWidget ticks the clock before Scene.render, so
+// the framing and our correction land in the same frame — the 100 m view is
+// never drawn.
+function frameTracked2D(
+  viewer: Cesium.Viewer,
+  entity: Cesium.Entity
+): Cesium.Event.RemoveCallback {
+  set2DZoom(viewer.camera, viewer.scene.canvas);
+
+  let framesLeft = 30;
+  const remove = viewer.scene.preUpdate.addEventListener(() => {
+    const frustum = viewer.camera.frustum;
+    const framed =
+      frustum instanceof Cesium.OrthographicOffCenterFrustum &&
+      frustum.right !== TRACK_2D_HEIGHT / 2;
+    if (framed) {
+      set2DZoom(viewer.camera, viewer.scene.canvas);
+    }
+    if (
+      framed ||
+      --framesLeft <= 0 ||
+      viewer.trackedEntity !== entity ||
+      viewer.scene.mode !== Cesium.SceneMode.SCENE2D
+    ) {
+      remove();
+    }
+  });
+  return remove;
+}
+
 // Single orchestration hook owning the viewer.entities collection. The data
 // hooks call applyBatch via their onBatch callbacks, which mutates the Cesium
 // scene imperatively (no React state churn for the bulk aircraft set).
@@ -181,6 +250,8 @@ export function useAircraftEntities() {
   const lastSeenRef = useRef<Map<string, number>>(new Map());
   const sceneModeRef = useRef<Cesium.SceneMode>(Cesium.SceneMode.SCENE2D);
   const trackedIcaoRef = useRef<string | null>(null);
+  // Detaches the 2D tracking zoom watcher; null when none is attached.
+  const trackZoomWatcherRef = useRef<Cesium.Event.RemoveCallback | null>(null);
 
   useEffect(() => {
     sceneModeRef.current = sceneMode;
@@ -235,6 +306,10 @@ export function useAircraftEntities() {
       if (prev === next) return;
 
       const is2D = sceneModeRef.current === Cesium.SceneMode.SCENE2D;
+      // Any pending zoom correction belongs to the outgoing session.
+      trackZoomWatcherRef.current?.();
+      trackZoomWatcherRef.current = null;
+
       viewer.entities.suspendEvents();
       try {
         if (prev) {
@@ -260,6 +335,9 @@ export function useAircraftEntities() {
               ? undefined
               : makeTrackedOrientation(next);
             positionPropsRef.current.delete(next);
+            if (is2D) {
+              trackZoomWatcherRef.current = frameTracked2D(viewer, entity);
+            }
           }
         }
       } finally {
@@ -273,6 +351,8 @@ export function useAircraftEntities() {
     handler();
     return () => {
       viewer.trackedEntityChanged.removeEventListener(handler);
+      trackZoomWatcherRef.current?.();
+      trackZoomWatcherRef.current = null;
     };
   }, [viewer]);
 
