@@ -1,80 +1,53 @@
-import { useEffect, useRef, useState } from "react";
-import { useWebSocket } from "./useWebSocket";
-import type { AircraftState } from "./useGlobalAircraft";
+import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { AircraftState } from "../types/aircraft";
 import { aircraftInterpolation } from "../lib/aircraftInterpolation";
+import { getTrackAircraft } from "../server/aircraft-fns";
 
-interface TrackUpdateMessage {
-  channel: string;
-  type: "track-update";
-  timestamp: number;
-  aircraft: AircraftState;
-}
+const TRACK_POLL_MS = 2_000;
 
 interface Options {
   onUpdate?: (fix: AircraftState, timestamp: number) => void;
 }
 
-// Thin transport: subscribe to a per-icao high-cadence track channel and
-// push each fix into the interpolation service. The tracked entity reads
-// interpolated positions via CallbackPositionProperty at 60 fps, so we
-// don't need to imperatively touch the entity here — refreshing the
-// baseline is enough.
+// Poll a single aircraft at high cadence and push each fix into the
+// interpolation service. The tracked entity reads interpolated positions via
+// CallbackPositionProperty at 60 fps, so we don't need to imperatively touch
+// the entity here — refreshing the baseline is enough.
 export function useTrackedAircraft(
   icao24: string | null,
   { onUpdate }: Options = {}
 ) {
-  const ws = useWebSocket();
-  const [lastUpdate, setLastUpdate] = useState<number | null>(null);
+  const icao = icao24?.toLowerCase() ?? null;
 
   const onUpdateRef = useRef(onUpdate);
   useEffect(() => {
     onUpdateRef.current = onUpdate;
   }, [onUpdate]);
 
+  const query = useQuery({
+    queryKey: ["aircraft", "track", icao],
+    enabled: icao !== null,
+    queryFn: () => getTrackAircraft({ data: icao! }),
+    refetchInterval: TRACK_POLL_MS,
+  });
+
+  const payload = query.data;
+  const lastAppliedRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!icao24) {
-      setLastUpdate(null);
+    if (!payload?.aircraft || lastAppliedRef.current === payload.timestamp) {
       return;
     }
-    const channel = `aircraft:track:${icao24.toLowerCase()}`;
-
-    const removeListener = ws.addMessageListener((msg) => {
-      const trackMsg = msg as unknown as TrackUpdateMessage;
-      if (
-        trackMsg?.channel === channel &&
-        trackMsg?.type === "track-update"
-      ) {
-        aircraftInterpolation.updateFromFix(
-          [trackMsg.aircraft],
-          trackMsg.timestamp,
-          { removeMissing: false }
-        );
-        setLastUpdate(trackMsg.timestamp);
-        onUpdateRef.current?.(trackMsg.aircraft, trackMsg.timestamp);
-      }
+    lastAppliedRef.current = payload.timestamp;
+    const fix = payload.aircraft as AircraftState;
+    aircraftInterpolation.updateFromFix([fix], payload.timestamp, {
+      removeMissing: false,
     });
-
-    if (ws.status === "connected") {
-      ws.subscribe(channel);
-    }
-
-    return () => {
-      if (ws.status === "connected") ws.unsubscribe(channel);
-      removeListener();
-    };
-  }, [
-    icao24,
-    ws.status,
-    ws.subscribe,
-    ws.unsubscribe,
-    ws.addMessageListener,
-  ]);
-
-  const channel = icao24 ? `aircraft:track:${icao24.toLowerCase()}` : null;
+    onUpdateRef.current?.(fix, payload.timestamp);
+  }, [payload]);
 
   return {
-    lastUpdate,
-    status: ws.status,
-    isSubscribed: channel ? ws.subscribedChannels.has(channel) : false,
+    lastUpdate: payload?.timestamp ?? null,
+    isSubscribed: icao !== null && !query.isError,
   };
 }

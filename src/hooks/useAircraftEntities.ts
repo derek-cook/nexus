@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCesium } from "resium";
 import * as Cesium from "cesium";
-import { useGlobalAircraft, type AircraftState } from "./useGlobalAircraft";
+import type { AircraftState } from "../types/aircraft";
 import { useRegionalAircraft } from "./useRegionalAircraft";
 import { useTrackedAircraft } from "./useTrackedAircraft";
 import { useViewportBounds } from "./useViewportBounds";
@@ -11,10 +11,10 @@ import {
 } from "../lib/aircraftInterpolation";
 import { getAircraftIconUrl } from "../lib/aircraftIcons";
 
-// Grace window: a globally-missing aircraft is kept around if regional or
-// track touched it within this window. Prevents the user's viewport
-// aircraft from flickering on the worldwide global poll.
-const REGIONAL_GRACE_MS = 30_000;
+// Regional polls are additive, so entity removal is time-based: anything not
+// seen in any batch for this long is swept (covers aircraft leaving the
+// region and regions panned away from). The tracked aircraft is exempt.
+const STALE_ENTITY_MS = 60_000;
 
 // Validation mode: subscribe directly to a known-flying icao24 via the
 // track channel only (global + regional disabled). On the first track fix
@@ -299,10 +299,10 @@ export function useAircraftEntities() {
   }, [viewer]);
 
   // Imperative batch application — the hot path. Touches only the entities
-  // mentioned in `fixes`. The global source additionally sweeps stale
-  // entities (and their baselines) using the lastSeen grace window.
+  // mentioned in `fixes`. Regional batches additionally sweep entities (and
+  // their baselines) that no source has refreshed within STALE_ENTITY_MS.
   const applyBatch = useCallback(
-    (fixes: AircraftState[], source: "global" | "regional" | "track") => {
+    (fixes: AircraftState[], source: "regional" | "track") => {
       if (!viewer) return;
       const is2D = sceneModeRef.current === Cesium.SceneMode.SCENE2D;
       const trackedIcaoLocal = trackedIcaoRef.current;
@@ -379,14 +379,11 @@ export function useAircraftEntities() {
           updateMutableGraphics(entity, ac);
         }
 
-        if (source === "global") {
-          const inFix = new Set<string>();
-          for (const ac of fixes) inFix.add(ac.icao24);
+        if (source === "regional") {
           for (const [icao, entity] of entitiesRef.current) {
-            if (inFix.has(icao)) continue;
             if (icao === trackedIcaoLocal) continue;
             const lastSeen = lastSeenRef.current.get(icao) ?? 0;
-            if (now - lastSeen <= REGIONAL_GRACE_MS) continue;
+            if (now - lastSeen <= STALE_ENTITY_MS) continue;
             viewer.entities.remove(entity);
             entitiesRef.current.delete(icao);
             positionPropsRef.current.delete(icao);
@@ -401,15 +398,6 @@ export function useAircraftEntities() {
     },
     [viewer]
   );
-
-  const onGlobalBatch = useCallback(
-    (fixes: AircraftState[]) => applyBatch(fixes, "global"),
-    [applyBatch]
-  );
-  const global = useGlobalAircraft({
-    onBatch: onGlobalBatch,
-    preserveIcao24: trackedIcao,
-  });
 
   const onRegionalBatch = useCallback(
     (fixes: AircraftState[]) => applyBatch(fixes, "regional"),
@@ -478,12 +466,8 @@ export function useAircraftEntities() {
     selectedIcao,
     regionalAircraft: regional.aircraft,
     activeRegionCircle: regional.activeCircle,
-    status: global.status,
-    isSubscribed: global.isSubscribed,
-    lastUpdate: Math.max(
-      global.lastUpdate ?? 0,
-      regional.lastUpdate ?? 0,
-      tracked.lastUpdate ?? 0
-    ),
+    status: regional.status,
+    isSubscribed: regional.isActive,
+    lastUpdate: Math.max(regional.lastUpdate ?? 0, tracked.lastUpdate ?? 0),
   };
 }

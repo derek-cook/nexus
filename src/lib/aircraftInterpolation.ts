@@ -5,7 +5,7 @@
  */
 
 import * as Cesium from "cesium";
-import type { AircraftState } from "../hooks/useGlobalAircraft";
+import type { AircraftState } from "../types/aircraft";
 import { projectPosition, type GeoPosition } from "./geoMath";
 
 /** Baseline state captured from an API fix */

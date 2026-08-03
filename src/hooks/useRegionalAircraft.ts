@@ -1,42 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import { useWebSocket } from "./useWebSocket";
-import type { AircraftState } from "./useGlobalAircraft";
+import { useQuery } from "@tanstack/react-query";
+import type { AircraftFeedStatus, AircraftState } from "../types/aircraft";
 import { aircraftInterpolation } from "../lib/aircraftInterpolation";
+import { getRegionAircraft } from "../server/aircraft-fns";
 import {
   snapCenter,
   type RegionCenter,
-  type RegionCircle,
+  type RegionSnap,
 } from "../region-key";
 
-interface RegionUpdateMessage {
-  channel: string;
-  type: "region-update";
-  timestamp: number;
-  count: number;
-  aircraft: AircraftState[];
-}
-
-const RESUB_DEBOUNCE_MS = 500;
+const REGION_POLL_MS = 10_000;
+const RESNAP_DEBOUNCE_MS = 500;
 
 interface Options {
   onBatch?: (fixes: AircraftState[], timestamp: number) => void;
   preserveIcao24?: string | null;
 }
 
-// Thin transport: subscribe to the snapped regional channel, push fixes into
-// the interpolation service (additive — never removes), then fire onBatch.
+// Poll the server for the snapped regional circle and push fixes into the
+// interpolation service (additive — never removes), then fire onBatch.
 // The viewport-driven snapping logic stays here so the entity manager doesn't
-// have to know about region keys.
+// have to know about region keys. The server caches per snapped key, so all
+// clients on the same cell share one upstream adsb.lol fetch per window.
 export function useRegionalAircraft(
   center: RegionCenter | null,
   enabled: boolean,
   { onBatch, preserveIcao24 = null }: Options = {}
 ) {
-  const ws = useWebSocket();
-  const [aircraft, setAircraft] = useState<AircraftState[]>([]);
-  const [lastUpdate, setLastUpdate] = useState<number | null>(null);
-  const [activeCircle, setActiveCircle] = useState<RegionCircle | null>(null);
-  const currentChannelRef = useRef<string | null>(null);
+  const [snap, setSnap] = useState<RegionSnap | null>(null);
 
   const onBatchRef = useRef(onBatch);
   const preserveIcaoRef = useRef(preserveIcao24);
@@ -47,75 +38,51 @@ export function useRegionalAircraft(
     preserveIcaoRef.current = preserveIcao24;
   }, [preserveIcao24]);
 
-  // Filter region-update messages onto whatever channel is currently active.
+  // Debounced re-snap when the camera settles on a new grid cell.
   useEffect(() => {
-    return ws.addMessageListener((msg) => {
-      const regionMsg = msg as unknown as RegionUpdateMessage;
-      if (
-        regionMsg?.type === "region-update" &&
-        regionMsg?.channel === currentChannelRef.current
-      ) {
-        aircraftInterpolation.updateFromFix(
-          regionMsg.aircraft,
-          regionMsg.timestamp,
-          {
-            removeMissing: false,
-            preserveIcao24: preserveIcaoRef.current,
-          }
-        );
-        setAircraft(regionMsg.aircraft);
-        setLastUpdate(regionMsg.timestamp);
-        onBatchRef.current?.(regionMsg.aircraft, regionMsg.timestamp);
-      }
-    });
-  }, [ws.addMessageListener]);
-
-  // Subscribe / re-subscribe when the snapped channel changes.
-  useEffect(() => {
-    if (!enabled || !center || ws.status !== "connected") {
-      if (currentChannelRef.current) {
-        ws.unsubscribe(currentChannelRef.current);
-        currentChannelRef.current = null;
-        setAircraft([]);
-        setLastUpdate(null);
-      }
-      setActiveCircle(null);
+    if (!enabled || !center) {
+      setSnap(null);
       return;
     }
-
     const timer = setTimeout(() => {
-      const snap = snapCenter(center);
-      if (currentChannelRef.current === snap.channel) return;
-
-      if (currentChannelRef.current) {
-        ws.unsubscribe(currentChannelRef.current);
-      }
-      currentChannelRef.current = snap.channel;
-      setActiveCircle(snap.circle);
-      ws.send({
-        type: "subscribe",
-        channel: snap.channel,
-        circle: snap.circle,
-      });
-    }, RESUB_DEBOUNCE_MS);
-
+      const next = snapCenter(center);
+      setSnap((prev) => (prev?.key === next.key ? prev : next));
+    }, RESNAP_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [center, enabled, ws.status, ws.send, ws.unsubscribe]);
+  }, [center, enabled]);
 
+  const query = useQuery({
+    queryKey: ["aircraft", "region", snap?.key],
+    enabled: snap !== null,
+    queryFn: () => getRegionAircraft({ data: snap!.circle }),
+    refetchInterval: REGION_POLL_MS,
+  });
+
+  // Apply each fresh payload to the Cesium side effects exactly once.
+  const payload = query.data;
+  const lastAppliedRef = useRef<number | null>(null);
   useEffect(() => {
-    return () => {
-      if (currentChannelRef.current) {
-        ws.unsubscribe(currentChannelRef.current);
-        currentChannelRef.current = null;
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!payload || lastAppliedRef.current === payload.timestamp) return;
+    lastAppliedRef.current = payload.timestamp;
+    aircraftInterpolation.updateFromFix(payload.aircraft, payload.timestamp, {
+      removeMissing: false,
+      preserveIcao24: preserveIcaoRef.current,
+    });
+    onBatchRef.current?.(payload.aircraft, payload.timestamp);
+  }, [payload]);
+
+  const status: AircraftFeedStatus = query.isError
+    ? "disconnected"
+    : payload
+      ? "connected"
+      : "connecting";
 
   return {
-    aircraft,
-    lastUpdate,
-    activeCircle,
-    currentChannel: currentChannelRef.current,
+    aircraft: (payload?.aircraft ?? []) as AircraftState[],
+    lastUpdate: payload?.timestamp ?? null,
+    activeCircle: snap?.circle ?? null,
+    currentKey: snap?.key ?? null,
+    status,
+    isActive: snap !== null && !query.isError,
   };
 }

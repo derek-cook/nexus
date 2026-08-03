@@ -6,8 +6,10 @@ import {
   Plane,
   Radio,
 } from "lucide-react";
-import type { AircraftState } from "../hooks/useGlobalAircraft";
-import type { WebSocketStatus } from "../hooks/useWebSocket";
+import type {
+  AircraftFeedStatus,
+  AircraftState,
+} from "../types/aircraft";
 import { Button } from "./ui/button";
 import {
   Card,
@@ -22,12 +24,12 @@ interface AircraftSidebarProps {
   aircraft: AircraftState[];
   selectedIcao24: string | null;
   onSelectAircraft: (icao24: string) => void;
-  status: WebSocketStatus;
+  status: AircraftFeedStatus;
   isSubscribed: boolean;
   lastUpdate: number | null;
 }
 
-const STATUS_DOT_STYLE: Record<WebSocketStatus, string> = {
+const STATUS_DOT_STYLE: Record<AircraftFeedStatus, string> = {
   connecting: "bg-amber-400",
   connected: "bg-emerald-400",
   disconnected: "bg-rose-400",
