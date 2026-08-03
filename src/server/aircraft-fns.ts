@@ -1,0 +1,127 @@
+import { createServerFn } from "@tanstack/react-start";
+import { snapCenter, type RegionCircle } from "../region-key";
+import { initAircraftDb } from "./aircraft-db";
+import { getProvider } from "./providers";
+import type { AircraftSnapshot, FlightCircle } from "./providers";
+
+// TTLs mirror the old poller cadences: N clients polling the same snapped
+// region/aircraft share one upstream adsb.lol fetch per window.
+const REGION_TTL_MS = Number(process.env.REGION_POLL_MS) || 10_000;
+const TRACK_TTL_MS = Number(process.env.TRACK_POLL_MS) || 2_000;
+const IDLE_EVICT_MS = 5 * 60_000;
+
+export interface RegionPayload {
+  timestamp: number;
+  count: number;
+  aircraft: AircraftSnapshot[];
+}
+
+export interface TrackPayload {
+  timestamp: number;
+  aircraft: AircraftSnapshot | null;
+}
+
+interface CacheEntry<T> {
+  data: T | null;
+  timestamp: number;
+  inflight: Promise<T> | null;
+  lastAccess: number;
+}
+
+const regionCache = new Map<string, CacheEntry<RegionPayload>>();
+const trackCache = new Map<string, CacheEntry<TrackPayload>>();
+
+const regionalProvider = getProvider("regional");
+const trackingProvider = getProvider("tracking");
+
+let dbReady: Promise<void> | null = null;
+const ensureDb = () => (dbReady ??= initAircraftDb());
+
+// Entries have no release() anymore, so drop anything nobody polls.
+function sweep<T>(cache: Map<string, CacheEntry<T>>): void {
+  const now = Date.now();
+  for (const [key, entry] of cache) {
+    if (!entry.inflight && now - entry.lastAccess > IDLE_EVICT_MS) {
+      cache.delete(key);
+    }
+  }
+}
+
+async function cachedFetch<T>(
+  cache: Map<string, CacheEntry<T>>,
+  key: string,
+  ttlMs: number,
+  fetcher: () => Promise<T>
+): Promise<T> {
+  sweep(cache);
+  const now = Date.now();
+  let entry = cache.get(key);
+  if (!entry) {
+    entry = { data: null, timestamp: 0, inflight: null, lastAccess: now };
+    cache.set(key, entry);
+  }
+  entry.lastAccess = now;
+
+  if (entry.data !== null && now - entry.timestamp < ttlMs) return entry.data;
+  if (entry.inflight) return entry.inflight;
+
+  const current = entry;
+  current.inflight = (async () => {
+    try {
+      const data = await fetcher();
+      current.data = data;
+      current.timestamp = Date.now();
+      return data;
+    } finally {
+      current.inflight = null;
+    }
+  })();
+  return current.inflight;
+}
+
+function isValidCircle(c: unknown): c is FlightCircle {
+  if (!c || typeof c !== "object") return false;
+  const obj = c as Record<string, unknown>;
+  return (
+    typeof obj.lat === "number" &&
+    typeof obj.lon === "number" &&
+    typeof obj.radiusNm === "number" &&
+    Number.isFinite(obj.lat) &&
+    Number.isFinite(obj.lon) &&
+    Number.isFinite(obj.radiusNm) &&
+    obj.radiusNm > 0
+  );
+}
+
+export const getRegionAircraft = createServerFn({ method: "GET" })
+  .validator((input: RegionCircle): RegionCircle => {
+    if (!isValidCircle(input)) throw new Error("Invalid region circle");
+    return input;
+  })
+  .handler(async ({ data }): Promise<RegionPayload> => {
+    await ensureDb();
+    // Re-snap server-side so cache keys stay canonical regardless of input.
+    const { key, circle } = snapCenter(
+      { lat: data.lat, lon: data.lon },
+      data.radiusNm
+    );
+    return cachedFetch(regionCache, key, REGION_TTL_MS, async () => {
+      const aircraft = (await regionalProvider.fetchCircle?.(circle)) ?? [];
+      return { timestamp: Date.now(), count: aircraft.length, aircraft };
+    });
+  });
+
+export const getTrackAircraft = createServerFn({ method: "GET" })
+  .validator((input: string): string => {
+    if (typeof input !== "string" || !/^[0-9a-f]{6}$/i.test(input)) {
+      throw new Error("Invalid icao24");
+    }
+    return input.toLowerCase();
+  })
+  .handler(async ({ data: icao24 }): Promise<TrackPayload> => {
+    await ensureDb();
+    return cachedFetch(trackCache, icao24, TRACK_TTL_MS, async () => {
+      const aircraft = (await trackingProvider.fetchByIcao?.(icao24)) ?? null;
+      return { timestamp: Date.now(), aircraft };
+    });
+  });

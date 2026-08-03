@@ -14,17 +14,15 @@ export interface RegionCircle {
 export interface RegionSnap {
   key: string;
   circle: RegionCircle;
-  channel: string;
 }
 
 const GRID_DEG = 0.5;
 const ADSBLOL_MAX_RADIUS_NM = 250;
 
-export const REGION_CHANNEL_PREFIX = "aircraft:region:";
 export const DEFAULT_REGION_RADIUS_NM = 100;
 
-// Snaps a camera-target lat/lon to a 0.5° grid so neighbours share a poller.
-// Two clients within ~55 km (one cell) hit the same channel.
+// Snaps a camera-target lat/lon to a 0.5° grid so neighbours share a server
+// cache entry. Two clients within ~55 km (one cell) hit the same key.
 export function snapCenter(
   center: RegionCenter,
   radiusNm: number = DEFAULT_REGION_RADIUS_NM
@@ -36,12 +34,5 @@ export function snapCenter(
   return {
     key,
     circle: { lat, lon, radiusNm: radius },
-    channel: `${REGION_CHANNEL_PREFIX}${key}`,
   };
-}
-
-export function regionKeyFromChannel(channel: string): string | null {
-  if (!channel.startsWith(REGION_CHANNEL_PREFIX)) return null;
-  const key = channel.slice(REGION_CHANNEL_PREFIX.length);
-  return key.length > 0 ? key : null;
 }
