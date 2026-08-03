@@ -1,9 +1,4 @@
 import { enrichWithMetadata } from "./enrich";
-import {
-  fetchWithIpFamilyFallback,
-  parseIpFamilyMode,
-  responseHeaders,
-} from "./ip-family-fetch";
 import type {
   AircraftSnapshot,
   FlightCircle,
@@ -41,68 +36,42 @@ interface AdsbLolResponse {
 const FT_TO_M = 0.3048;
 const KT_TO_MPS = 0.514444;
 const FPM_TO_MPS = 0.00508;
-const HOST = "api.adsb.lol";
-const BASE = `https://${HOST}/v2`;
-const DNS_CACHE_MS = 5 * 60_000;
+const BASE = "https://api.adsb.lol/v2";
 const REQUEST_TIMEOUT_MS =
   Number(process.env.ADSBLOL_REQUEST_TIMEOUT_MS) || 8_000;
-const IP_FAMILY_MODE = parseIpFamilyMode(
-  process.env.ADSBLOL_IP_FAMILY,
-  process.env.ADSBLOL_FORCE_IPV4,
-  process.env.BUN_FEATURE_FLAG_DISABLE_IPV6
-);
 
 async function fetchAdsbLol(
   operation: string,
   url: string
 ): Promise<AdsbLolResponse | null> {
-  console.log(`fetching ${url} with mode ${IP_FAMILY_MODE}`);
   const startedAt = performance.now();
-  let result: Awaited<ReturnType<typeof fetchWithIpFamilyFallback>> = null;
+  let status = "no-response";
 
   try {
-    result = await fetchWithIpFamilyFallback({
-      operation,
-      url,
-      host: HOST,
-      mode: IP_FAMILY_MODE,
-      timeoutMs: REQUEST_TIMEOUT_MS,
-      dnsCacheMs: DNS_CACHE_MS,
+    const response = await fetch(url, {
       headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    if (!result) return null;
+    status = String(response.status);
 
-    if (!result.response.ok) {
-      const body = await result.response.text();
+    if (!response.ok) {
+      const body = await response.text();
       console.error(`adsb.lol ${operation} failed`, {
         url,
-        requestUrl: result.requestUrl,
-        family: result.family,
-        status: result.response.status,
-        statusText: result.response.statusText,
-        headers: responseHeaders(result.response),
+        status: response.status,
+        statusText: response.statusText,
         body: body.slice(0, 500),
       });
       return null;
     }
 
-    return await result.response.json();
+    return await response.json();
   } finally {
     const durationMs = Math.round(performance.now() - startedAt);
-    if (result) {
-      console.log(`adsb.lol ${operation} request took ${durationMs}ms`, {
-        url,
-        requestUrl: result.requestUrl,
-        family: result.family,
-        status: result.response.status,
-      });
-    } else {
-      console.warn(`adsb.lol ${operation} request took ${durationMs}ms`, {
-        url,
-        mode: IP_FAMILY_MODE,
-        status: "no-response",
-      });
-    }
+    console.log(`adsb.lol ${operation} request took ${durationMs}ms`, {
+      url,
+      status,
+    });
   }
 }
 

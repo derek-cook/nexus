@@ -1,7 +1,8 @@
+import { createWriteStream } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-const DATA_DIR = join(import.meta.dir, "..", "data");
+const DATA_DIR = join(import.meta.dirname, "..", "data");
 const CSV_PATH = join(DATA_DIR, "aircraftDatabase.csv");
 const CSV_URL =
   "https://opensky-network.org/datasets/metadata/aircraftDatabase.csv";
@@ -22,12 +23,14 @@ if (totalBytes) {
   console.log(`File size: ${totalMB}MB`);
 }
 
-const writer = Bun.file(CSV_PATH).writer();
+const writer = createWriteStream(CSV_PATH);
 let downloaded = 0;
 let lastLog = 0;
 
 for await (const chunk of response.body! as unknown as AsyncIterable<Uint8Array>) {
-  writer.write(chunk);
+  if (!writer.write(chunk)) {
+    await new Promise((resolve) => writer.once("drain", resolve));
+  }
   downloaded += chunk.length;
 
   const now = Date.now();
@@ -39,7 +42,9 @@ for await (const chunk of response.body! as unknown as AsyncIterable<Uint8Array>
   }
 }
 
-await writer.end();
+await new Promise<void>((resolve, reject) => {
+  writer.end((err?: Error | null) => (err ? reject(err) : resolve()));
+});
 
 const finalMB = (downloaded / 1024 / 1024).toFixed(1);
 console.log(`\nDownloaded ${finalMB}MB to data/aircraftDatabase.csv`);

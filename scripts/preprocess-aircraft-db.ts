@@ -1,6 +1,7 @@
+import { readFile, writeFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-const DATA_DIR = join(import.meta.dir, "..", "data");
+const DATA_DIR = join(import.meta.dirname, "..", "data");
 const CSV_PATH = join(DATA_DIR, "aircraftDatabase.csv");
 const JSON_PATH = join(DATA_DIR, "aircraft-db.json");
 
@@ -61,16 +62,14 @@ function classifyAircraft(icaoClass: string): string {
   return "unknown";
 }
 
-const csvFile = Bun.file(CSV_PATH);
-if (!(await csvFile.exists())) {
-  console.error(
-    "CSV not found. Run: bun run scripts/download-aircraft-db.ts first"
-  );
+let csvText: string;
+try {
+  console.log("Reading CSV...");
+  csvText = await readFile(CSV_PATH, "utf8");
+} catch {
+  console.error("CSV not found. Run: npm run download-aircraft-db first");
   process.exit(1);
 }
-
-console.log("Reading CSV...");
-const csvText = await csvFile.text();
 const lines = csvText.split("\n");
 
 // Parse header to find column indices dynamically
@@ -122,8 +121,8 @@ for (let i = 1; i < lines.length; i++) {
 
 console.log(`Processed ${processed} entries, skipped ${skipped}`);
 
-await Bun.write(JSON_PATH, JSON.stringify(db));
-const jsonFile = Bun.file(JSON_PATH);
+await writeFile(JSON_PATH, JSON.stringify(db));
+const { size } = await stat(JSON_PATH);
 console.log(
-  `Wrote ${(jsonFile.size / 1024 / 1024).toFixed(1)}MB to data/aircraft-db.json`
+  `Wrote ${(size / 1024 / 1024).toFixed(1)}MB to data/aircraft-db.json`
 );

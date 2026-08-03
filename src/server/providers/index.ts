@@ -1,16 +1,13 @@
 import { adsbLolProvider } from "./adsblol";
-import { openSkyProvider } from "./opensky";
 import { mockProvider } from "./mock";
 import type { FlightDataProvider, ProviderRole } from "./types";
 
 const providers: Record<string, FlightDataProvider> = {
   adsblol: adsbLolProvider,
-  opensky: openSkyProvider,
   mock: mockProvider,
 };
 
 const ROLE_DEFAULTS: Record<ProviderRole, string> = {
-  global: "opensky",
   regional: "adsblol",
   tracking: "adsblol",
 };
