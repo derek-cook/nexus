@@ -4,6 +4,7 @@ import { useSearch } from "@tanstack/react-router";
 import * as Cesium from "cesium";
 import { AircraftLayer } from "./AircraftLayer";
 import { CameraConfig } from "./CameraConfig";
+import { CameraPositionWidget } from "./CameraPositionWidget";
 import { CameraUrlSync } from "./CameraUrlSync";
 import { SceneModeMorph } from "./SceneModeMorph";
 import { fromSceneModeParam, LAX_RECT } from "../lib/cameraView";
@@ -42,6 +43,7 @@ export function App() {
         <CameraConfig />
         <SceneModeMorph />
         <CameraUrlSync />
+        <CameraPositionWidget />
       </Viewer>
     </div>
   );
