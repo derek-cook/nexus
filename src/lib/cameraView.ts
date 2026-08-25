@@ -32,6 +32,19 @@ export const LAX_RECT = Cesium.Rectangle.fromDegrees(
   LAX_LAT + 2
 );
 
+/**
+ * LAX_RECT's corners as a closed loop, for drawing the box as a ground-clamped
+ * polyline. A GroundPolylinePrimitive subdivides each segment along the surface
+ * itself, so the four corners are all it needs.
+ */
+export const LAX_RECT_OUTLINE = Cesium.Cartesian3.fromRadiansArray([
+  LAX_RECT.west, LAX_RECT.south,
+  LAX_RECT.east, LAX_RECT.south,
+  LAX_RECT.east, LAX_RECT.north,
+  LAX_RECT.west, LAX_RECT.north,
+  LAX_RECT.west, LAX_RECT.south,
+]);
+
 export function toSceneModeParam(
   mode: Cesium.SceneMode
 ): SceneModeParam | undefined {

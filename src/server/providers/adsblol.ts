@@ -40,6 +40,12 @@ const BASE = "https://api.adsb.lol/v2";
 const REQUEST_TIMEOUT_MS =
   Number(process.env.ADSBLOL_REQUEST_TIMEOUT_MS) || 8_000;
 
+// adsb.lol answers 403 ("User-Agent too generic; include valid contact info")
+// to anonymous clients, so identify the app and point at somewhere reachable.
+const USER_AGENT =
+  process.env.ADSBLOL_USER_AGENT ||
+  "nexus/0.1.0 (+https://github.com/derek-cook/nexus)";
+
 async function fetchAdsbLol(
   operation: string,
   url: string
@@ -49,7 +55,7 @@ async function fetchAdsbLol(
 
   try {
     const response = await fetch(url, {
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", "user-agent": USER_AGENT },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     status = String(response.status);

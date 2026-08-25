@@ -1,13 +1,17 @@
 import { useState } from "react";
-import { Viewer, RectangleGraphics, Entity } from "resium";
+import { Viewer, PolylineGraphics, Entity, Cesium3DTileset } from "resium";
 import { useSearch } from "@tanstack/react-router";
 import * as Cesium from "cesium";
 import { AircraftLayer } from "./AircraftLayer";
 import { CameraConfig } from "./CameraConfig";
 import { CameraPositionWidget } from "./CameraPositionWidget";
 import { CameraUrlSync } from "./CameraUrlSync";
+import { GlobeVisibility } from "./GlobeVisibility";
 import { SceneModeMorph } from "./SceneModeMorph";
-import { fromSceneModeParam, LAX_RECT } from "../lib/cameraView";
+import { fromSceneModeParam, LAX_RECT_OUTLINE } from "../lib/cameraView";
+import { IonResource } from "cesium";
+
+// const tilesetGooglePhotoRealistic = IonResource.fromAssetId(2275207);
 
 export function App() {
   const search = useSearch({ from: "/" });
@@ -16,7 +20,7 @@ export function App() {
   // new value would destroy and recreate the whole Viewer. Later mode changes
   // arrive as morphs from the SceneModePicker, not through this prop.
   const [initialSceneMode] = useState(
-    () => fromSceneModeParam(search.mode) ?? Cesium.SceneMode.SCENE2D
+    () => fromSceneModeParam(search.mode) ?? Cesium.SceneMode.SCENE3D
   );
 
   return (
@@ -28,17 +32,8 @@ export function App() {
         timeline={false}
         sceneMode={initialSceneMode}
       >
-        <Entity>
-          <RectangleGraphics
-            coordinates={LAX_RECT}
-            material={Cesium.Color.TRANSPARENT}
-            outline
-            outlineColor={Cesium.Color.WHITE}
-            outlineWidth={3}
-            height={1}
-            heightReference={Cesium.HeightReference.CLAMP_TO_GROUND}
-          />
-        </Entity>
+        {/* <Cesium3DTileset url={tilesetGooglePhotoRealistic} />
+        <GlobeVisibility /> */}
         <AircraftLayer />
         <CameraConfig />
         <SceneModeMorph />
