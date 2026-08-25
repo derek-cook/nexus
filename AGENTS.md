@@ -8,6 +8,7 @@ A real-time aircraft tracking application that displays live aircraft positions 
 npm install        # Install dependencies
 npm run dev        # Start Vite dev server (visit http://localhost:5173)
 npm run build      # Build client + server into .output/
+npm run typecheck  # Typecheck the app and the standalone scripts
 npm start          # Run prod server (node .output/server/index.mjs)
 ```
 
@@ -16,6 +17,9 @@ Dev is a single Vite process — TanStack Start serves the client (HMR) and host
 ## Tech Stack
 
 - **Runtime**: Node.js (≥ 22.18 — the aircraft-db scripts rely on native TypeScript type-stripping)
+  Node's type-stripping erases types but cannot emit code, so `erasableSyntaxOnly` is on
+  in `tsconfig.json`: no parameter properties, enums, or namespaces anywhere in the repo.
+  `tsconfig.scripts.json` typechecks `scripts/` without the DOM lib (they are Node-only).
 - **Framework**: TanStack Start (SPA mode) on Vite 8, nitro (node-server preset) for the production build
 - **Frontend**: React 19, TanStack Router (file-based), TanStack Query, Cesium.js, Resium, Tailwind CSS 4, Radix UI
 - **Data Source**: adsb.lol v2 API (no auth)

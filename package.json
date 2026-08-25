@@ -7,7 +7,7 @@
     "dev": "vite dev",
     "build": "vite build",
     "start": "node .output/server/index.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.scripts.json",
     "download-aircraft-db": "node scripts/download-aircraft-db.ts",
     "preprocess-aircraft-db": "node scripts/preprocess-aircraft-db.ts"
   },
