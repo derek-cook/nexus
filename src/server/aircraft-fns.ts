@@ -7,8 +7,9 @@ import type { AircraftSnapshot, FlightCircle } from "./providers";
 // TTLs mirror the old poller cadences: N clients polling the same snapped
 // region/aircraft share one upstream adsb.lol fetch per window.
 const REGION_TTL_MS = Number(process.env.REGION_POLL_MS) || 10_000;
-const TRACK_TTL_MS = Number(process.env.TRACK_POLL_MS) || 2_000;
+const TRACK_TTL_MS = Number(process.env.TRACK_POLL_MS) || 5_000;
 const IDLE_EVICT_MS = 5 * 60_000;
+const MAX_BACKOFF_MS = 60_000;
 
 export interface RegionPayload {
   timestamp: number;
@@ -26,6 +27,9 @@ interface CacheEntry<T> {
   timestamp: number;
   inflight: Promise<T> | null;
   lastAccess: number;
+  failureCount: number;
+  // Wall-clock time before which this key must not touch upstream again.
+  retryAfter: number;
 }
 
 const regionCache = new Map<string, CacheEntry<RegionPayload>>();
@@ -57,7 +61,14 @@ async function cachedFetch<T>(
   const now = Date.now();
   let entry = cache.get(key);
   if (!entry) {
-    entry = { data: null, timestamp: 0, inflight: null, lastAccess: now };
+    entry = {
+      data: null,
+      timestamp: 0,
+      inflight: null,
+      lastAccess: now,
+      failureCount: 0,
+      retryAfter: 0,
+    };
     cache.set(key, entry);
   }
   entry.lastAccess = now;
@@ -66,12 +77,37 @@ async function cachedFetch<T>(
   if (entry.inflight) return entry.inflight;
 
   const current = entry;
+  // Backing off after a failure: serve the last good payload rather than
+  // re-asking upstream every TTL while it is telling us to stop.
+  if (now < current.retryAfter) {
+    if (current.data !== null) return current.data;
+    throw new Error(
+      `upstream backing off for ${key} (${current.retryAfter - now}ms left)`
+    );
+  }
+
   current.inflight = (async () => {
     try {
       const data = await fetcher();
       current.data = data;
       current.timestamp = Date.now();
+      current.failureCount = 0;
+      current.retryAfter = 0;
       return data;
+    } catch (err) {
+      current.failureCount += 1;
+      const backoffMs = Math.min(
+        ttlMs * 2 ** current.failureCount,
+        MAX_BACKOFF_MS
+      );
+      current.retryAfter = Date.now() + backoffMs;
+      console.warn(
+        `aircraft fetch failed for ${key} (attempt ${current.failureCount}), backing off ${backoffMs}ms`,
+        err
+      );
+      // Stale data beats no data: the client keeps dead-reckoning from it.
+      if (current.data !== null) return current.data;
+      throw err;
     } finally {
       current.inflight = null;
     }

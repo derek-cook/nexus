@@ -1,4 +1,5 @@
 import { enrichWithMetadata } from "./enrich";
+import { UpstreamUnavailableError } from "./types";
 import type {
   AircraftSnapshot,
   FlightCircle,
@@ -46,10 +47,63 @@ const USER_AGENT =
   process.env.ADSBLOL_USER_AGENT ||
   "nexus/0.1.0 (+https://github.com/derek-cook/nexus)";
 
+// adsb.lol rate-limits per IP, not per region/aircraft, so per-cache-key
+// dedupe upstream can't bound our outbound rate: every hot key funnels
+// through the schedule below instead.
+const MIN_REQUEST_INTERVAL_MS =
+  Number(process.env.ADSBLOL_MIN_INTERVAL_MS) || 1_000;
+// A caller queued behind more than this gives up rather than answering long
+// after its poll window closed — the cache layer serves stale data instead.
+const MAX_QUEUE_WAIT_MS = 5_000;
+// Fallback pause when a 429 arrives without a usable Retry-After.
+const DEFAULT_COOLDOWN_MS = 30_000;
+const MAX_COOLDOWN_MS = 5 * 60_000;
+
+// Earliest wall-clock time the next request may leave, and a hard stop set
+// from 429 responses. Module-level: one schedule for the whole process.
+let nextSlotAt = 0;
+let cooldownUntil = 0;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Retry-After is either delta-seconds or an HTTP date.
+function parseRetryAfter(header: string | null): number | null {
+  if (!header) return null;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) return null;
+  return Math.max(0, date - Date.now());
+}
+
+// Reserve the next send slot, or refuse outright. Reserving before the await
+// is what serializes concurrent callers: each one claims a distinct slot.
+async function acquireSlot(operation: string): Promise<void> {
+  const now = Date.now();
+  if (now < cooldownUntil) {
+    throw new UpstreamUnavailableError(
+      operation,
+      `rate-limited for another ${cooldownUntil - now}ms`
+    );
+  }
+  const startAt = Math.max(now, nextSlotAt);
+  const waitMs = startAt - now;
+  if (waitMs > MAX_QUEUE_WAIT_MS) {
+    throw new UpstreamUnavailableError(
+      operation,
+      `request queue backed up ${waitMs}ms`
+    );
+  }
+  nextSlotAt = startAt + MIN_REQUEST_INTERVAL_MS;
+  if (waitMs > 0) await sleep(waitMs);
+}
+
 async function fetchAdsbLol(
   operation: string,
   url: string
-): Promise<AdsbLolResponse | null> {
+): Promise<AdsbLolResponse> {
+  await acquireSlot(operation);
+
   const startedAt = performance.now();
   let status = "no-response";
 
@@ -61,6 +115,21 @@ async function fetchAdsbLol(
     status = String(response.status);
 
     if (!response.ok) {
+      // 429/503 mean "stop asking", so gate every caller, not just this key.
+      if (response.status === 429 || response.status === 503) {
+        const retryAfterMs =
+          parseRetryAfter(response.headers.get("retry-after")) ??
+          DEFAULT_COOLDOWN_MS;
+        cooldownUntil = Date.now() + Math.min(retryAfterMs, MAX_COOLDOWN_MS);
+        console.warn(
+          `adsb.lol ${operation} throttled, pausing all requests until ${new Date(cooldownUntil).toISOString()}`
+        );
+        throw new UpstreamUnavailableError(
+          operation,
+          `HTTP ${response.status}`
+        );
+      }
+
       const body = await response.text();
       console.error(`adsb.lol ${operation} failed`, {
         url,
@@ -68,10 +137,17 @@ async function fetchAdsbLol(
         statusText: response.statusText,
         body: body.slice(0, 500),
       });
-      return null;
+      throw new UpstreamUnavailableError(operation, `HTTP ${response.status}`);
     }
 
-    return await response.json();
+    return (await response.json()) as AdsbLolResponse;
+  } catch (err) {
+    if (err instanceof UpstreamUnavailableError) throw err;
+    // Timeouts arrive as AbortError/TimeoutError from AbortSignal.timeout.
+    throw new UpstreamUnavailableError(
+      operation,
+      err instanceof Error ? err.message : String(err)
+    );
   } finally {
     const durationMs = Math.round(performance.now() - startedAt);
     console.log(`adsb.lol ${operation} request took ${durationMs}ms`, {
@@ -141,40 +217,25 @@ function mapAdsbAircraft(
   };
 }
 
+// Both fetchers let UpstreamUnavailableError propagate: the cache layer needs
+// to tell "upstream refused" apart from "nothing is flying here", or a 429
+// overwrites good data and we re-ask one TTL later, forever.
 async function fetchCircle(circle: FlightCircle): Promise<AircraftSnapshot[]> {
   const radius = Math.min(circle.radiusNm, 250);
   const url = `${BASE}/lat/${circle.lat}/lon/${circle.lon}/dist/${radius}`;
-  try {
-    const data = await fetchAdsbLol("fetchCircle", url);
-    if (!data) return [];
-    const mapped = (data.ac ?? []).map((ac) => mapAdsbAircraft(ac, data.now));
-    return enrichWithMetadata(mapped);
-  } catch (err) {
-    console.error(`adsb.lol fetchCircle error after ${REQUEST_TIMEOUT_MS}ms`, {
-      url,
-      error: err,
-    });
-    return [];
-  }
+  const data = await fetchAdsbLol("fetchCircle", url);
+  const mapped = (data.ac ?? []).map((ac) => mapAdsbAircraft(ac, data.now));
+  return enrichWithMetadata(mapped);
 }
 
 async function fetchByIcao(icao24: string): Promise<AircraftSnapshot | null> {
   const url = `${BASE}/hex/${icao24.toLowerCase()}`;
-  try {
-    const data = await fetchAdsbLol("fetchByIcao", url);
-    if (!data) return null;
-    const ac = data.ac?.[0];
-    if (!ac) return null;
-    const snap = mapAdsbAircraft(ac, data.now);
-    enrichWithMetadata([snap]);
-    return snap;
-  } catch (err) {
-    console.error(`adsb.lol fetchByIcao error after ${REQUEST_TIMEOUT_MS}ms`, {
-      url,
-      error: err,
-    });
-    return null;
-  }
+  const data = await fetchAdsbLol("fetchByIcao", url);
+  const ac = data.ac?.[0];
+  if (!ac) return null;
+  const snap = mapAdsbAircraft(ac, data.now);
+  enrichWithMetadata([snap]);
+  return snap;
 }
 
 export const adsbLolProvider: FlightDataProvider = {
