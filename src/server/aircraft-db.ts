@@ -144,8 +144,8 @@ export async function initAircraftDb(): Promise<void> {
   if (await loadFromCSV()) return;
   // Enrichment degrades to ADS-B category classification when the DB is
   // missing, so serve anyway instead of killing the process.
-  console.error(
-    "Aircraft DB: no database files found. Run: npm run download-aircraft-db && npm run preprocess-aircraft-db"
+  console.warn(
+    "Aircraft DB: no database files found; using ADS-B category fallback"
   );
 }
 
