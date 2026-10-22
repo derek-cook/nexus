@@ -3,13 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import type { AircraftFeedStatus, AircraftState } from "../types/aircraft";
 import { aircraftInterpolation } from "../lib/aircraftInterpolation";
 import { getRegionAircraft } from "../server/aircraft-fns";
-import {
-  snapCenter,
-  type RegionCenter,
-  type RegionSnap,
-} from "../region-key";
+import { snapCenter, type RegionCenter, type RegionSnap } from "../region-key";
 
-const REGION_POLL_MS = 10_000;
+const REGION_POLL_MS = 20_000;
 const RESNAP_DEBOUNCE_MS = 500;
 
 interface Options {
@@ -53,7 +49,7 @@ export function useRegionalAircraft(
 
   const query = useQuery({
     queryKey: ["aircraft", "region", snap?.key],
-    enabled: snap !== null,
+    enabled: enabled && snap !== null,
     queryFn: () => getRegionAircraft({ data: snap!.circle }),
     refetchInterval: REGION_POLL_MS,
   });

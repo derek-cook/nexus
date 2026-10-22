@@ -7,7 +7,7 @@ import { getTrackAircraft } from "../server/aircraft-fns";
 // Matches TRACK_TTL_MS on the server. Polling faster than the server cache
 // only spends adsb.lol's rate budget on repeats of the same payload; the
 // interpolation service covers the gap between fixes.
-const TRACK_POLL_MS = 5_000;
+const TRACK_POLL_MS = 10_000;
 
 interface Options {
   onUpdate?: (fix: AircraftState, timestamp: number) => void;

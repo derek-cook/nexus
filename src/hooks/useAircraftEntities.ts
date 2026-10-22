@@ -9,6 +9,7 @@ import {
   aircraftInterpolation,
   type AircraftBaseline,
 } from "../lib/aircraftInterpolation";
+import { aircraftDescription } from "../lib/aircraftDescription";
 import { getAircraftIconUrl } from "../lib/aircraftIcons";
 
 // Regional polls are additive, so entity removal is time-based: anything not
@@ -125,6 +126,15 @@ function updateMutableGraphics(entity: Cesium.Entity, visual: VisualFields) {
     entity.point.color = new Cesium.ConstantProperty(
       visual.onGround ? Cesium.Color.GRAY : Cesium.Color.YELLOW
     );
+  }
+}
+
+function updateDescription(entity: Cesium.Entity, ac: AircraftState): void {
+  const description = aircraftDescription(ac);
+  if (entity.description instanceof Cesium.ConstantProperty) {
+    entity.description.setValue(description);
+  } else {
+    entity.description = new Cesium.ConstantProperty(description);
   }
 }
 
@@ -408,6 +418,7 @@ export function useAircraftEntities() {
             entity = viewer.entities.getOrCreateEntity(`aircraft-${ac.icao24}`);
             entitiesRef.current.set(ac.icao24, entity);
             entity.name = ac.callsign || ac.icao24;
+            updateDescription(entity, ac);
             applyGraphics(entity, ac, isTracked, is2D);
 
             if (isTracked) {
@@ -427,6 +438,7 @@ export function useAircraftEntities() {
 
           // Existing entity. Keep cheap metadata fresh.
           entity.name = ac.callsign || ac.icao24;
+          updateDescription(entity, ac);
 
           if (isTracked) {
             // Tracked entity reads interpolation each frame via
