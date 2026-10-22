@@ -1,10 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
-import { snapCenter, type RegionCircle } from "../region-key";
+import { exactCenter, snapCenter, type RegionRequest } from "../region-key";
 import { initAircraftDb } from "./aircraft-db";
 import { getProvider } from "./providers";
-import type { AircraftSnapshot, FlightCircle } from "./providers";
+import type { AircraftSnapshot } from "./providers";
 
-// TTLs mirror the old poller cadences: N clients polling the same snapped
+// TTLs mirror the old poller cadences: N clients polling the same normalized
 // region/aircraft share one upstream adsb.lol fetch per window.
 const REGION_TTL_MS = Number(process.env.REGION_POLL_MS) || 10_000;
 const TRACK_TTL_MS = Number(process.env.TRACK_POLL_MS) || 5_000;
@@ -115,7 +115,7 @@ async function cachedFetch<T>(
   return current.inflight;
 }
 
-function isValidCircle(c: unknown): c is FlightCircle {
+function isValidCircle(c: unknown): c is RegionRequest {
   if (!c || typeof c !== "object") return false;
   const obj = c as Record<string, unknown>;
   return (
@@ -125,19 +125,21 @@ function isValidCircle(c: unknown): c is FlightCircle {
     Number.isFinite(obj.lat) &&
     Number.isFinite(obj.lon) &&
     Number.isFinite(obj.radiusNm) &&
-    obj.radiusNm > 0
+    obj.radiusNm > 0 &&
+    (obj.snapToGrid === undefined || typeof obj.snapToGrid === "boolean")
   );
 }
 
 export const getRegionAircraft = createServerFn({ method: "GET" })
-  .validator((input: RegionCircle): RegionCircle => {
+  .validator((input: RegionRequest): RegionRequest => {
     if (!isValidCircle(input)) throw new Error("Invalid region circle");
     return input;
   })
   .handler(async ({ data }): Promise<RegionPayload> => {
     await ensureDb();
-    // Re-snap server-side so cache keys stay canonical regardless of input.
-    const { key, circle } = snapCenter(
+    // Normalize server-side so cache keys stay canonical regardless of input.
+    const region = data.snapToGrid === false ? exactCenter : snapCenter;
+    const { key, circle } = region(
       { lat: data.lat, lon: data.lon },
       data.radiusNm
     );

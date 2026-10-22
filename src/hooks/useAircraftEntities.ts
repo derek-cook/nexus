@@ -11,6 +11,7 @@ import {
 } from "../lib/aircraftInterpolation";
 import { aircraftDescription } from "../lib/aircraftDescription";
 import { getAircraftIconUrl } from "../lib/aircraftIcons";
+import type { RegionCenter } from "../region-key";
 
 // Regional polls are additive, so entity removal is time-based: anything not
 // seen in any batch for this long is swept (covers aircraft leaving the
@@ -237,9 +238,20 @@ function frameTracked2D(
 // Single orchestration hook owning the viewer.entities collection. The data
 // hooks call applyBatch via their onBatch callbacks, which mutates the Cesium
 // scene imperatively (no React state churn for the bulk aircraft set).
-export function useAircraftEntities() {
+interface UseAircraftEntitiesOptions {
+  fixedRegionCenter?: RegionCenter;
+  snapRegionToGrid?: boolean;
+}
+
+export function useAircraftEntities({
+  fixedRegionCenter,
+  snapRegionToGrid = true,
+}: UseAircraftEntitiesOptions = {}) {
   const { viewer } = useCesium();
-  const { center, regionalEnabled } = useViewportBounds(viewer);
+  const viewport = useViewportBounds(viewer);
+  const center = fixedRegionCenter ?? viewport.center;
+  const regionalEnabled =
+    fixedRegionCenter !== undefined || viewport.regionalEnabled;
 
   const [sceneMode, setSceneMode] = useState<Cesium.SceneMode>(
     Cesium.SceneMode.SCENE2D
@@ -498,6 +510,7 @@ export function useAircraftEntities() {
   const regional = useRegionalAircraft(center, regionalEnabled, {
     onBatch: onRegionalBatch,
     preserveIcao24: trackedIcao,
+    snapToGrid: snapRegionToGrid,
   });
 
   const onTrackUpdate = useCallback(

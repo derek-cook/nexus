@@ -3,8 +3,19 @@ import { useCesium } from "resium";
 import { useAircraftEntities } from "../hooks/useAircraftEntities";
 import { AircraftSidebar } from "./AircraftSidebar";
 import { RegionIndicator } from "./RegionIndicator";
+import type { RegionCenter } from "../region-key";
 
-export function AircraftLayer() {
+interface AircraftLayerProps {
+  showSidebar?: boolean;
+  fixedRegionCenter?: RegionCenter;
+  snapRegionToGrid?: boolean;
+}
+
+export function AircraftLayer({
+  showSidebar = true,
+  fixedRegionCenter,
+  snapRegionToGrid = true,
+}: AircraftLayerProps) {
   const { viewer } = useCesium();
   const {
     selectedIcao,
@@ -13,7 +24,7 @@ export function AircraftLayer() {
     status,
     lastUpdate,
     isSubscribed,
-  } = useAircraftEntities();
+  } = useAircraftEntities({ fixedRegionCenter, snapRegionToGrid });
 
   const handleSelect = useCallback(
     (icao24: string) => {
@@ -27,14 +38,16 @@ export function AircraftLayer() {
   return (
     <>
       <RegionIndicator circle={activeRegionCircle} />
-      <AircraftSidebar
-        aircraft={regionalAircraft}
-        selectedIcao24={selectedIcao}
-        onSelectAircraft={handleSelect}
-        status={status}
-        lastUpdate={lastUpdate}
-        isSubscribed={isSubscribed}
-      />
+      {showSidebar && (
+        <AircraftSidebar
+          aircraft={regionalAircraft}
+          selectedIcao24={selectedIcao}
+          onSelectAircraft={handleSelect}
+          status={status}
+          lastUpdate={lastUpdate}
+          isSubscribed={isSubscribed}
+        />
+      )}
     </>
   );
 }

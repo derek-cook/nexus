@@ -3,7 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import type { AircraftFeedStatus, AircraftState } from "../types/aircraft";
 import { aircraftInterpolation } from "../lib/aircraftInterpolation";
 import { getRegionAircraft } from "../server/aircraft-fns";
-import { snapCenter, type RegionCenter, type RegionSnap } from "../region-key";
+import {
+  exactCenter,
+  snapCenter,
+  type RegionCenter,
+  type RegionSnap,
+} from "../region-key";
 
 const REGION_POLL_MS = 20_000;
 const RESNAP_DEBOUNCE_MS = 500;
@@ -11,17 +16,17 @@ const RESNAP_DEBOUNCE_MS = 500;
 interface Options {
   onBatch?: (fixes: AircraftState[], timestamp: number) => void;
   preserveIcao24?: string | null;
+  snapToGrid?: boolean;
 }
 
-// Poll the server for the snapped regional circle and push fixes into the
-// interpolation service (additive — never removes), then fire onBatch.
-// The viewport-driven snapping logic stays here so the entity manager doesn't
-// have to know about region keys. The server caches per snapped key, so all
-// clients on the same cell share one upstream adsb.lol fetch per window.
+// Poll the server for a regional circle and push fixes into the interpolation
+// service (additive — never removes), then fire onBatch. Camera-driven regions
+// snap to shared grid keys; named fixed regions can opt out while retaining a
+// stable cache key.
 export function useRegionalAircraft(
   center: RegionCenter | null,
   enabled: boolean,
-  { onBatch, preserveIcao24 = null }: Options = {}
+  { onBatch, preserveIcao24 = null, snapToGrid = true }: Options = {}
 ) {
   const [snap, setSnap] = useState<RegionSnap | null>(null);
 
@@ -41,16 +46,19 @@ export function useRegionalAircraft(
       return;
     }
     const timer = setTimeout(() => {
-      const next = snapCenter(center);
+      const next = snapToGrid ? snapCenter(center) : exactCenter(center);
       setSnap((prev) => (prev?.key === next.key ? prev : next));
     }, RESNAP_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [center, enabled]);
+  }, [center, enabled, snapToGrid]);
 
   const query = useQuery({
     queryKey: ["aircraft", "region", snap?.key],
     enabled: enabled && snap !== null,
-    queryFn: () => getRegionAircraft({ data: snap!.circle }),
+    queryFn: () =>
+      getRegionAircraft({
+        data: { ...snap!.circle, snapToGrid },
+      }),
     refetchInterval: REGION_POLL_MS,
   });
 
