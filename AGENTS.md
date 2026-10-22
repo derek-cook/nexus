@@ -8,6 +8,7 @@ A real-time aircraft tracking application that displays live aircraft positions 
 npm install        # Install dependencies
 npm run dev        # Start Vite dev server (visit http://localhost:5173)
 npm run build      # Build client + server into .output/
+npm run typecheck  # Typecheck the app and the standalone scripts
 npm start          # Run prod server (node .output/server/index.mjs)
 ```
 
@@ -16,6 +17,9 @@ Dev is a single Vite process — TanStack Start serves the client (HMR) and host
 ## Tech Stack
 
 - **Runtime**: Node.js (≥ 22.18 — the aircraft-db scripts rely on native TypeScript type-stripping)
+  Node's type-stripping erases types but cannot emit code, so `erasableSyntaxOnly` is on
+  in `tsconfig.json`: no parameter properties, enums, or namespaces anywhere in the repo.
+  `tsconfig.scripts.json` typechecks `scripts/` without the DOM lib (they are Node-only).
 - **Framework**: TanStack Start (SPA mode) on Vite 8, nitro (node-server preset) for the production build
 - **Frontend**: React 19, TanStack Router (file-based), TanStack Query, Cesium.js, Resium, Tailwind CSS 4, Radix UI
 - **Data Source**: adsb.lol v2 API (no auth)
@@ -54,11 +58,16 @@ Workers/Assets/ThirdParty/Widgets are copied from `node_modules/cesium/Build/Ces
 adsb.lol → server fn (TTL cache, per snapped region / per icao24) → TanStack Query polling → Cesium entities
 ```
 
-- `src/server/aircraft-fns.ts` — `getRegionAircraft` / `getTrackAircraft` server functions. Module-level TTL cache (region 10 s, track 2 s) with inflight dedupe: N clients on the same snapped region share one upstream fetch per window. Idle entries evict after 5 min.
+- `src/server/aircraft-fns.ts` — `getRegionAircraft` / `getTrackAircraft` server functions. Module-level TTL cache (region 10 s, track 5 s) with inflight dedupe: N clients on the same snapped region share one upstream fetch per window. Idle entries evict after 5 min. On upstream failure the entry keeps serving its last good payload and backs off exponentially (capped at 60 s) instead of re-asking every TTL.
 - `src/region-key.ts` — shared client/server: snaps the camera center to a 0.5° grid (`snapCenter`) so nearby clients produce the same cache key; radius clamped to adsb.lol's 250 NM max.
 - `src/hooks/useRegionalAircraft.ts` — polls the snapped region every 10 s via `useQuery` (500 ms debounce on camera moves); additive updates into the interpolation service.
-- `src/hooks/useTrackedAircraft.ts` — polls one aircraft every 2 s while selected/tracked.
+- `src/hooks/useTrackedAircraft.ts` — polls one aircraft every 5 s while selected/tracked.
 - `src/hooks/useAircraftEntities.ts` — orchestration: applies batches imperatively to `viewer.entities`, sweeps entities not seen for 60 s (regional polls are additive, so removal is time-based).
+- `src/server/providers/adsblol.ts` — all upstream calls funnel through a process-wide
+  min-interval schedule (`ADSBLOL_MIN_INTERVAL_MS`), because adsb.lol rate-limits per IP
+  and per-cache-key dedupe cannot bound the outbound rate. A 429/503 sets a global
+  cooldown from `Retry-After`; failures throw `UpstreamUnavailableError` rather than
+  returning an empty result, so a throttle never gets cached as "no aircraft".
 - `src/lib/aircraftInterpolation.ts` — dead-reckoning between fixes; tracked entity reads it at 60 fps via `CallbackPositionProperty`.
 
 There is no global/worldwide tier: adsb.lol only supports circle (≤ 250 NM) and per-hex queries, so aircraft render when the camera is low enough for regional polling.
@@ -86,7 +95,7 @@ Refer to `/ResiumGuide.md` or `https://resium.reearth.io/guide` as a reference f
 
 ## Environment Variables
 
-All optional — see `.env.example`. `ADSBLOL_REQUEST_TIMEOUT_MS` (default 8000), `REGION_POLL_MS`/`TRACK_POLL_MS` (server cache TTLs), `FLIGHT_PROVIDER_REGIONAL`/`FLIGHT_PROVIDER_TRACKING` (`adsblol` | `mock`), `AIRCRAFT_DATA_DIR`.
+All optional — see `.env.example`. `ADSBLOL_REQUEST_TIMEOUT_MS` (default 8000), `REGION_POLL_MS`/`TRACK_POLL_MS` (server cache TTLs), `ADSBLOL_MIN_INTERVAL_MS` (default 1000 — min gap between any two upstream adsb.lol calls, process-wide), `FLIGHT_PROVIDER_REGIONAL`/`FLIGHT_PROVIDER_TRACKING` (`adsblol` | `mock`), `AIRCRAFT_DATA_DIR`.
 
 ## Testing with mocked data
 

@@ -44,3 +44,20 @@ export interface FlightDataProvider {
 }
 
 export type ProviderRole = "regional" | "tracking";
+
+// Thrown when an upstream call failed or was never attempted (rate-limited,
+// timed out, queue backed up). Distinct from an empty result so callers can
+// keep serving stale data instead of caching a failure as "no aircraft".
+export class UpstreamUnavailableError extends Error {
+  // Plain fields, not parameter properties: node's type-stripping rejects
+  // those, and this repo runs .ts directly.
+  operation: string;
+  reason: string;
+
+  constructor(operation: string, reason: string) {
+    super(`adsb.lol ${operation} unavailable: ${reason}`);
+    this.name = "UpstreamUnavailableError";
+    this.operation = operation;
+    this.reason = reason;
+  }
+}

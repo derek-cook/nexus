@@ -32,3 +32,5 @@ export type {
   FlightDataProvider,
   ProviderRole,
 } from "./types";
+
+export { UpstreamUnavailableError } from "./types";

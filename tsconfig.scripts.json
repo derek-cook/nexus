@@ -1,0 +1,11 @@
+{
+  // Standalone Node CLI scripts. Separate from the app config so they get no
+  // DOM lib and no JSX — these run under `node scripts/*.ts`, never in a browser.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "jsx": "preserve"
+  },
+  "include": ["scripts/**/*"],
+  "exclude": ["dist", "node_modules"]
+}

@@ -19,6 +19,11 @@
     // Best practices
     "strict": true,
     "skipLibCheck": true,
+    // Node runs .ts directly (scripts/, and `node --run` one-offs) with
+    // strip-only type erasure, which cannot emit code. Reject syntax that
+    // needs emitting — parameter properties, enums, namespaces — at
+    // typecheck time instead of at runtime.
+    "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
