@@ -15,6 +15,9 @@ const STALE_ENTITY_MS = 60_000;
 // their collection creation and update work.
 const ENABLE_GROUND_TETHERS = true;
 
+// Set to false to disable speed-scaled 3D heading vectors.
+const ENABLE_HEADING_VECTORS = true;
+
 // Subscribe directly to a known-flying aircraft for manual validation. Set to
 // an empty string for normal regional + selected-aircraft behavior.
 const VALIDATE_TRACK_ICAO: string = "";
@@ -38,6 +41,7 @@ export function useAircraftEntities({
 
   const aircraftScene = useAircraftScene(viewer, {
     groundTethers: ENABLE_GROUND_TETHERS,
+    headingVectors: ENABLE_HEADING_VECTORS,
     staleEntityMs: STALE_ENTITY_MS,
   });
 

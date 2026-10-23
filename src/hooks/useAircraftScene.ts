@@ -8,6 +8,7 @@ import type { AircraftState } from "../types/aircraft";
 
 interface UseAircraftSceneOptions {
   groundTethers: boolean;
+  headingVectors: boolean;
   staleEntityMs: number;
 }
 
@@ -22,7 +23,7 @@ function aircraftIcao(entity: Cesium.Entity | undefined): string | null {
 // mirrored here.
 export function useAircraftScene(
   viewer: Cesium.Viewer | undefined,
-  { groundTethers, staleEntityMs }: UseAircraftSceneOptions
+  { groundTethers, headingVectors, staleEntityMs }: UseAircraftSceneOptions
 ) {
   const aircraftSceneRef = useRef<AircraftScene | null>(null);
   const [sceneMode, setSceneMode] = useState(Cesium.SceneMode.SCENE2D);
@@ -33,6 +34,7 @@ export function useAircraftScene(
     if (!viewer) return;
     const aircraftScene = new AircraftScene(viewer, {
       groundTethers,
+      headingVectors,
       staleEntityMs,
     });
     aircraftSceneRef.current = aircraftScene;
@@ -91,7 +93,7 @@ export function useAircraftScene(
         aircraftSceneRef.current = null;
       }
     };
-  }, [groundTethers, staleEntityMs, viewer]);
+  }, [groundTethers, headingVectors, staleEntityMs, viewer]);
 
   const applyBatch = useCallback(
     (fixes: AircraftState[], source: AircraftBatchSource) => {

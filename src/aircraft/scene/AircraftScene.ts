@@ -12,6 +12,7 @@ import {
   updateMutableAircraftGraphics,
   type AircraftVisual,
 } from "./aircraftGraphics";
+import { AircraftHeadingLayer } from "./AircraftHeadingLayer";
 import { GroundTetherLayer } from "./GroundTetherLayer";
 import { frameTracked2D } from "./trackedAircraft";
 
@@ -19,6 +20,7 @@ export type AircraftBatchSource = "regional" | "track";
 
 interface AircraftSceneOptions {
   groundTethers: boolean;
+  headingVectors: boolean;
   staleEntityMs: number;
 }
 
@@ -37,6 +39,7 @@ export class AircraftScene {
   readonly #lastSeen = new Map<string, number>();
   readonly #groundCartographicScratch = new Cesium.Cartographic();
   readonly #tethers: GroundTetherLayer | null;
+  readonly #headings: AircraftHeadingLayer | null;
   #sceneMode: Cesium.SceneMode;
   #trackedIcao: string | null = null;
   #removeTrackZoomWatcher: Cesium.Event.RemoveCallback | null = null;
@@ -47,6 +50,9 @@ export class AircraftScene {
     this.#sceneMode = viewer.scene.mode;
     this.#tethers = options.groundTethers
       ? new GroundTetherLayer(viewer)
+      : null;
+    this.#headings = options.headingVectors
+      ? new AircraftHeadingLayer(viewer)
       : null;
   }
 
@@ -104,6 +110,14 @@ export class AircraftScene {
             position,
             aircraft.onGround
           );
+          this.#headings?.update(
+            aircraft.icao24,
+            entity,
+            position,
+            aircraft.trueTrack,
+            aircraft.velocity,
+            aircraft.onGround
+          );
           if (isTracked) {
             this.#tethers?.setTracked(
               aircraft.icao24,
@@ -144,6 +158,14 @@ export class AircraftScene {
             position,
             aircraft.onGround
           );
+          this.#headings?.update(
+            aircraft.icao24,
+            entity,
+            position,
+            aircraft.trueTrack,
+            aircraft.velocity,
+            aircraft.onGround
+          );
           continue;
         }
 
@@ -162,6 +184,14 @@ export class AircraftScene {
           aircraft.icao24,
           entity,
           position,
+          aircraft.onGround
+        );
+        this.#headings?.update(
+          aircraft.icao24,
+          entity,
+          position,
+          aircraft.trueTrack,
+          aircraft.velocity,
           aircraft.onGround
         );
       }
@@ -192,10 +222,12 @@ export class AircraftScene {
     }
 
     this.#trackedIcao = icao24;
+    this.#headings?.setTracked(icao24);
   }
 
   setSceneMode(mode: Cesium.SceneMode): void {
     this.#tethers?.setVisible(mode !== Cesium.SceneMode.SCENE2D);
+    this.#headings?.setVisible(mode !== Cesium.SceneMode.SCENE2D);
     if (this.#sceneMode === mode) return;
     this.#sceneMode = mode;
     const is2D = mode === Cesium.SceneMode.SCENE2D;
@@ -219,6 +251,7 @@ export class AircraftScene {
     this.#removeTrackZoomWatcher?.();
     this.#removeTrackZoomWatcher = null;
     this.#tethers?.destroy();
+    this.#headings?.destroy();
   }
 
   #restoreRegionalAircraft(icao24: string, is2D: boolean): void {
@@ -233,6 +266,14 @@ export class AircraftScene {
     entity.position = property;
     entity.orientation = undefined;
     this.#tethers?.update(icao24, entity, position, baseline.onGround);
+    this.#headings?.update(
+      icao24,
+      entity,
+      position,
+      baseline.trueTrack,
+      baseline.velocity,
+      baseline.onGround
+    );
   }
 
   #activateTrackedAircraft(icao24: string, is2D: boolean): void {
@@ -247,6 +288,14 @@ export class AircraftScene {
     this.#positionProperties.delete(icao24);
     this.#tethers?.update(icao24, entity, position, baseline.onGround);
     this.#tethers?.setTracked(icao24, entity, position, baseline.onGround);
+    this.#headings?.update(
+      icao24,
+      entity,
+      position,
+      baseline.trueTrack,
+      baseline.velocity,
+      baseline.onGround
+    );
     if (is2D) {
       this.#removeTrackZoomWatcher = frameTracked2D(this.#viewer, entity);
     }
@@ -264,6 +313,7 @@ export class AircraftScene {
       this.#visuals.delete(icao24);
       this.#lastSeen.delete(icao24);
       this.#tethers?.remove(icao24);
+      this.#headings?.remove(icao24);
       aircraftInterpolation.remove(icao24);
     }
   }
