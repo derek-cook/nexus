@@ -18,6 +18,10 @@ import type { RegionCenter } from "../region-key";
 // region and regions panned away from). The tracked aircraft is exempt.
 const STALE_ENTITY_MS = 60_000;
 
+// Set to false to disable aircraft-to-ground perspective lines and all of
+// their associated update work.
+const ENABLE_GROUND_TETHERS = true;
+
 // Camera height, in metres, a 2D tracking session settles at. In 2D the
 // orthographic frustum width is the camera height (Camera.setView maps one to
 // the other), so this is also how much map ends up visible across the viewport.
@@ -35,6 +39,11 @@ interface VisualFields {
   iconType: string;
   onGround: boolean;
   trueTrack: number | null;
+}
+
+interface TrackedTether {
+  icao24: string;
+  line: Cesium.Polyline | null;
 }
 
 // Position for non-tracked aircraft. Airborne aircraft use their reported
@@ -75,6 +84,33 @@ function groundHeightReference(onGround: boolean): Cesium.HeightReference {
 
 function baselineCartesian(b: AircraftBaseline): Cesium.Cartesian3 {
   return Cesium.Cartesian3.fromDegrees(b.longitude, b.latitude, b.altitude);
+}
+
+function updateTetherPositions(
+  positions: Cesium.Cartesian3[],
+  position: Cesium.Cartesian3,
+  globe: Cesium.Globe,
+  cartographic: Cesium.Cartographic
+): void {
+  Cesium.Cartesian3.clone(position, positions[0]);
+  const ground = Cesium.Cartographic.fromCartesian(
+    position,
+    globe.ellipsoid,
+    cartographic
+  );
+  Cesium.Cartesian3.fromRadians(
+    ground.longitude,
+    ground.latitude,
+    globe.getHeight(ground) ?? 0,
+    globe.ellipsoid,
+    positions[1]
+  );
+}
+
+function makeTetherMaterial(): Cesium.Material {
+  return Cesium.Material.fromType(Cesium.Material.ColorType, {
+    color: Cesium.Color.WHITE.withAlpha(0.35),
+  });
 }
 
 function applyGraphics(
@@ -270,10 +306,189 @@ export function useAircraftEntities({
   // mode instead of keeping stale graphics.
   const visualsRef = useRef<Map<string, VisualFields>>(new Map());
   const lastSeenRef = useRef<Map<string, number>>(new Map());
+  const tethersRef = useRef<Map<string, Cesium.Polyline>>(new Map());
+  const tetherCollectionRef = useRef<Cesium.PolylineCollection | null>(null);
+  const trackedTetherCollectionRef = useRef<Cesium.PolylineCollection | null>(
+    null
+  );
+  const trackedTetherRef = useRef<TrackedTether | null>(null);
+  const tetherCartographicRef = useRef(new Cesium.Cartographic());
   const sceneModeRef = useRef<Cesium.SceneMode>(Cesium.SceneMode.SCENE2D);
   const trackedIcaoRef = useRef<string | null>(null);
   // Detaches the 2D tracking zoom watcher; null when none is attached.
   const trackZoomWatcherRef = useRef<Cesium.Event.RemoveCallback | null>(null);
+
+  const setTetherPosition = useCallback(
+    (
+      icao24: string,
+      entity: Cesium.Entity,
+      position: Cesium.Cartesian3,
+      onGround: boolean
+    ) => {
+      if (!ENABLE_GROUND_TETHERS || !viewer) return;
+      const existing = tethersRef.current.get(icao24);
+      if (onGround) {
+        if (existing) existing.show = false;
+        return;
+      }
+
+      const positions = existing?.positions ?? [
+        new Cesium.Cartesian3(),
+        new Cesium.Cartesian3(),
+      ];
+      updateTetherPositions(
+        positions,
+        position,
+        viewer.scene.globe,
+        tetherCartographicRef.current
+      );
+      if (existing) {
+        existing.positions = positions;
+        existing.show = trackedTetherRef.current?.icao24 !== icao24;
+        return;
+      }
+
+      const collection = tetherCollectionRef.current;
+      if (!collection) return;
+      tethersRef.current.set(
+        icao24,
+        collection.add({
+          id: entity,
+          material: makeTetherMaterial(),
+          positions,
+          show: trackedTetherRef.current?.icao24 !== icao24,
+          width: 1,
+        })
+      );
+    },
+    [viewer]
+  );
+
+  const syncTrackedTether = useCallback(
+    (
+      icao24: string | null,
+      entity?: Cesium.Entity,
+      position?: Cesium.Cartesian3,
+      onGround = false
+    ) => {
+      if (!ENABLE_GROUND_TETHERS || !viewer) return;
+      const current = trackedTetherRef.current;
+
+      if (current && current.icao24 !== icao24) {
+        const visual = visualsRef.current.get(current.icao24);
+        const regionalLine = tethersRef.current.get(current.icao24);
+        if (regionalLine) regionalLine.show = !visual?.onGround;
+        if (current.line) {
+          trackedTetherCollectionRef.current?.remove(current.line);
+        }
+        trackedTetherRef.current = null;
+      }
+
+      if (!icao24 || !entity || !position) return;
+      const regionalLine = tethersRef.current.get(icao24);
+      if (regionalLine) regionalLine.show = false;
+
+      const same = trackedTetherRef.current?.icao24 === icao24;
+      const trackedLine = same ? trackedTetherRef.current?.line : null;
+      if (onGround) {
+        if (trackedLine) {
+          trackedTetherCollectionRef.current?.remove(trackedLine);
+        }
+        trackedTetherRef.current = { icao24, line: null };
+        return;
+      }
+
+      const positions = trackedLine?.positions ?? [
+        new Cesium.Cartesian3(),
+        new Cesium.Cartesian3(),
+      ];
+      updateTetherPositions(
+        positions,
+        position,
+        viewer.scene.globe,
+        tetherCartographicRef.current
+      );
+      if (trackedLine) {
+        trackedLine.positions = positions;
+        return;
+      }
+
+      const collection = trackedTetherCollectionRef.current;
+      if (!collection) return;
+      trackedTetherRef.current = {
+        icao24,
+        line: collection.add({
+          id: entity,
+          material: makeTetherMaterial(),
+          positions,
+          width: 1,
+        }),
+      };
+    },
+    [viewer]
+  );
+
+  // Tethers use low-level PolylineCollections rather than Entity graphics.
+  // Entity CallbackProperty positions make Cesium destroy and rebuild geometry
+  // every frame. Separating regional and tracked lines also keeps the large
+  // static vertex buffer out of the tracked line's per-frame update path.
+  useEffect(() => {
+    if (!ENABLE_GROUND_TETHERS || !viewer) return;
+    const collection = viewer.scene.primitives.add(
+      new Cesium.PolylineCollection()
+    );
+    const trackedCollection = viewer.scene.primitives.add(
+      new Cesium.PolylineCollection()
+    );
+    collection.show = viewer.scene.mode !== Cesium.SceneMode.SCENE2D;
+    trackedCollection.show = collection.show;
+    tetherCollectionRef.current = collection;
+    trackedTetherCollectionRef.current = trackedCollection;
+
+    return () => {
+      tethersRef.current.clear();
+      trackedTetherRef.current = null;
+      tetherCollectionRef.current = null;
+      trackedTetherCollectionRef.current = null;
+      if (!collection.isDestroyed()) {
+        viewer.scene.primitives.remove(collection);
+      }
+      if (!trackedCollection.isDestroyed()) {
+        viewer.scene.primitives.remove(trackedCollection);
+      }
+    };
+  }, [viewer]);
+
+  // Only the one tracked aircraft moves between API fixes. Update that single
+  // line in place; every other tether remains static until its next batch.
+  useEffect(() => {
+    if (!ENABLE_GROUND_TETHERS || !viewer) return;
+    const aircraftPosition = new Cesium.Cartesian3();
+    const cartographic = new Cesium.Cartographic();
+    const remove = viewer.scene.preUpdate.addEventListener((_scene, time) => {
+      const collection = trackedTetherCollectionRef.current;
+      const icao24 = trackedIcaoRef.current;
+      if (!collection?.show || !icao24) return;
+
+      const trackedTether = trackedTetherRef.current;
+      const entity = entitiesRef.current.get(icao24);
+      if (trackedTether?.icao24 !== icao24 || !trackedTether.line || !entity) {
+        return;
+      }
+      const position = entity.position?.getValue(time, aircraftPosition);
+      if (!position) return;
+
+      const positions = trackedTether.line.positions;
+      updateTetherPositions(
+        positions,
+        position,
+        viewer.scene.globe,
+        cartographic
+      );
+      trackedTether.line.positions = positions;
+    });
+    return remove;
+  }, [viewer]);
 
   useEffect(() => {
     sceneModeRef.current = sceneMode;
@@ -287,11 +502,26 @@ export function useAircraftEntities({
     if (!viewer) return;
     setSceneMode(viewer.scene.mode);
     sceneModeRef.current = viewer.scene.mode;
+    if (tetherCollectionRef.current) {
+      tetherCollectionRef.current.show =
+        viewer.scene.mode !== Cesium.SceneMode.SCENE2D;
+    }
+    if (trackedTetherCollectionRef.current) {
+      trackedTetherCollectionRef.current.show =
+        viewer.scene.mode !== Cesium.SceneMode.SCENE2D;
+    }
 
     const handler = () => {
       const mode = viewer.scene.mode;
       setSceneMode(mode);
       sceneModeRef.current = mode;
+      if (tetherCollectionRef.current) {
+        tetherCollectionRef.current.show = mode !== Cesium.SceneMode.SCENE2D;
+      }
+      if (trackedTetherCollectionRef.current) {
+        trackedTetherCollectionRef.current.show =
+          mode !== Cesium.SceneMode.SCENE2D;
+      }
 
       // Avoid the Cesium terrain triangulation crash during 3D→2D morph.
       if (mode === Cesium.SceneMode.SCENE2D) {
@@ -326,6 +556,7 @@ export function useAircraftEntities({
           : null;
       const prev = trackedIcaoRef.current;
       if (prev === next) return;
+      syncTrackedTether(null);
 
       const is2D = sceneModeRef.current === Cesium.SceneMode.SCENE2D;
       // Any pending zoom correction belongs to the outgoing session.
@@ -339,24 +570,27 @@ export function useAircraftEntities({
           const baseline = aircraftInterpolation.getBaseline(prev);
           if (entity && baseline) {
             applyGraphics(entity, baseline, false, is2D);
-            const prop = new Cesium.ConstantPositionProperty(
-              baselineCartesian(baseline)
-            );
+            const position = baselineCartesian(baseline);
+            const prop = new Cesium.ConstantPositionProperty(position);
             positionPropsRef.current.set(prev, prop);
             entity.position = prop;
             entity.orientation = undefined;
+            setTetherPosition(prev, entity, position, baseline.onGround);
           }
         }
         if (next) {
           const entity = entitiesRef.current.get(next);
           const baseline = aircraftInterpolation.getBaseline(next);
           if (entity && baseline) {
+            const position = baselineCartesian(baseline);
             applyGraphics(entity, baseline, true, is2D);
             entity.position = makeTrackedPosition(next);
             entity.orientation = is2D
               ? undefined
               : makeTrackedOrientation(next);
             positionPropsRef.current.delete(next);
+            setTetherPosition(next, entity, position, baseline.onGround);
+            syncTrackedTether(next, entity, position, baseline.onGround);
             if (is2D) {
               trackZoomWatcherRef.current = frameTracked2D(viewer, entity);
             }
@@ -376,7 +610,7 @@ export function useAircraftEntities({
       trackZoomWatcherRef.current?.();
       trackZoomWatcherRef.current = null;
     };
-  }, [viewer]);
+  }, [setTetherPosition, syncTrackedTether, viewer]);
 
   // Selected entity sync
   useEffect(() => {
@@ -425,6 +659,7 @@ export function useAircraftEntities({
 
           const isTracked = ac.icao24 === trackedIcaoLocal;
           let entity = entitiesRef.current.get(ac.icao24);
+          const position = aircraftCartesian(ac, globe);
 
           if (!entity) {
             entity = viewer.entities.getOrCreateEntity(`aircraft-${ac.icao24}`);
@@ -439,12 +674,11 @@ export function useAircraftEntities({
                 entity.orientation = makeTrackedOrientation(ac.icao24);
               }
             } else {
-              const prop = new Cesium.ConstantPositionProperty(
-                aircraftCartesian(ac, globe)
-              );
+              const prop = new Cesium.ConstantPositionProperty(position);
               positionPropsRef.current.set(ac.icao24, prop);
               entity.position = prop;
             }
+            setTetherPosition(ac.icao24, entity, position, ac.onGround);
             continue;
           }
 
@@ -464,23 +698,24 @@ export function useAircraftEntities({
               );
             }
             updateMutableGraphics(entity, ac);
+            setTetherPosition(ac.icao24, entity, position, ac.onGround);
+            syncTrackedTether(ac.icao24, entity, position, ac.onGround);
             continue;
           }
 
           let prop = positionPropsRef.current.get(ac.icao24);
           if (prop) {
-            prop.setValue(aircraftCartesian(ac, globe));
+            prop.setValue(position);
           } else {
             // Entity was previously tracked; rebuild constant property.
-            prop = new Cesium.ConstantPositionProperty(
-              aircraftCartesian(ac, globe)
-            );
+            prop = new Cesium.ConstantPositionProperty(position);
             positionPropsRef.current.set(ac.icao24, prop);
             entity.position = prop;
           }
 
           // Update mutable visuals so heading/onGround changes show up.
           updateMutableGraphics(entity, ac);
+          setTetherPosition(ac.icao24, entity, position, ac.onGround);
         }
 
         if (source === "regional") {
@@ -491,6 +726,9 @@ export function useAircraftEntities({
             viewer.entities.remove(entity);
             entitiesRef.current.delete(icao);
             positionPropsRef.current.delete(icao);
+            const tether = tethersRef.current.get(icao);
+            if (tether) tetherCollectionRef.current?.remove(tether);
+            tethersRef.current.delete(icao);
             visualsRef.current.delete(icao);
             lastSeenRef.current.delete(icao);
             aircraftInterpolation.remove(icao);
@@ -500,7 +738,7 @@ export function useAircraftEntities({
         viewer.entities.resumeEvents();
       }
     },
-    [viewer]
+    [setTetherPosition, syncTrackedTether, viewer]
   );
 
   const onRegionalBatch = useCallback(
