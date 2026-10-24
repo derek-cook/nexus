@@ -58,7 +58,7 @@ Workers/Assets/ThirdParty/Widgets are copied from `node_modules/cesium/Build/Ces
 adsb.lol → server fn (TTL cache, per selected region / per icao24) → TanStack Query polling → Cesium entities
 ```
 
-- `src/server/aircraft-fns.ts` — `getRegionAircraft` / `getTrackAircraft` server functions. Module-level TTL cache (region 10 s, track 5 s) with inflight dedupe: N clients on the same selected region share one upstream fetch per window. Idle entries evict after 5 min. On upstream failure the entry keeps serving its last good payload and backs off exponentially (capped at 60 s) instead of re-asking every TTL.
+- `src/server/aircraft-fns.ts` — `getRegionAircraft` / `getTrackAircraft` server functions. Module-level TTL cache (region 20 s, track 5 s) with inflight dedupe: N clients on the same selected region share one upstream fetch per window. Idle entries evict after 5 min. On upstream failure the entry keeps serving its last good payload and backs off exponentially (capped at 60 s) instead of re-asking every TTL.
 - `src/region-key.ts` — shared client/server: normalizes an explicitly selected region center and clamps its radius to adsb.lol's 250 NM max.
 - `src/hooks/useRegionalAircraft.ts` — polls the region selected by a successful location geocoder result every 20 s via `useQuery`; camera movement does not change the subscription. The main route stores the center in the `region=lat,lon` query parameter and defaults to LAX when it is absent. Fixed named views such as the LAX embed provide their own center.
 - `src/hooks/useTrackedAircraft.ts` — polls one aircraft while tracked. The main route stores its ICAO24 in the `track` query parameter so shared URLs can restore tracking even when the aircraft is outside the regional result.
@@ -95,7 +95,7 @@ Refer to `/ResiumGuide.md` or `https://resium.reearth.io/guide` as a reference f
 
 ## Environment Variables
 
-All optional — see `.env.example`. `ADSBLOL_REQUEST_TIMEOUT_MS` (default 8000), `REGION_POLL_MS`/`TRACK_POLL_MS` (server cache TTLs), `ADSBLOL_MIN_INTERVAL_MS` (default 1000 — min gap between any two upstream adsb.lol calls, process-wide), `FLIGHT_PROVIDER_REGIONAL`/`FLIGHT_PROVIDER_TRACKING` (`adsblol` | `mock`), `AIRCRAFT_DATA_DIR`.
+All optional — see `.env.example`. `ADSBLOL_REQUEST_TIMEOUT_MS` (default 8000), `REGION_CACHE_TTL_MS` (default 20000) / `TRACK_POLL_MS` (default 5000) for server cache TTLs, `ADSBLOL_MIN_INTERVAL_MS` (default 1000 — min gap between any two upstream adsb.lol calls, process-wide), `FLIGHT_PROVIDER_REGIONAL`/`FLIGHT_PROVIDER_TRACKING` (`adsblol` | `mock`), `AIRCRAFT_DATA_DIR`.
 
 ## Testing with mocked data
 

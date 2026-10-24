@@ -4,9 +4,11 @@ import { initAircraftDb } from "./aircraft-db";
 import { getProvider } from "./providers";
 import type { AircraftSnapshot } from "./providers";
 
-// TTLs mirror the old poller cadences: N clients polling the same normalized
-// region/aircraft share one upstream adsb.lol fetch per window.
-const REGION_TTL_MS = Number(process.env.REGION_POLL_MS) || 10_000;
+// N clients polling the same normalized region/aircraft share one upstream
+// adsb.lol fetch per cache window. The regional default matches its client
+// polling interval so staggered clients cannot increase upstream frequency.
+const REGION_CACHE_TTL_MS =
+  Number(process.env.REGION_CACHE_TTL_MS) || 20_000;
 const TRACK_TTL_MS = Number(process.env.TRACK_POLL_MS) || 5_000;
 const IDLE_EVICT_MS = 5 * 60_000;
 const MAX_BACKOFF_MS = 60_000;
@@ -145,7 +147,7 @@ export const getRegionAircraft = createServerFn({ method: "GET" })
       { lat: data.lat, lon: data.lon },
       data.radiusNm
     );
-    return cachedFetch(regionCache, key, REGION_TTL_MS, async () => {
+    return cachedFetch(regionCache, key, REGION_CACHE_TTL_MS, async () => {
       const aircraft = (await regionalProvider.fetchCircle?.(circle)) ?? [];
       return { timestamp: Date.now(), count: aircraft.length, aircraft };
     });
