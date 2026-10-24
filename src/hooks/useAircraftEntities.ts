@@ -51,8 +51,23 @@ export function useAircraftEntities({
   }, [requestedTrackedIcao, viewer]);
 
   const onRegionalBatch = useCallback(
-    (fixes: AircraftState[]) => aircraftScene.applyBatch(fixes, "regional"),
-    [aircraftScene.applyBatch]
+    (fixes: AircraftState[]) => {
+      aircraftScene.applyBatch(fixes, "regional");
+      if (!viewer || !requestedTrackedIcao) return;
+      const requested = requestedTrackedIcao.toLowerCase();
+      if (!fixes.some((fix) => fix.icao24.toLowerCase() === requested)) return;
+      const entity = aircraftScene.getEntity(requested);
+      if (entity && viewer.trackedEntity !== entity) {
+        viewer.selectedEntity = entity;
+        viewer.trackedEntity = entity;
+      }
+    },
+    [
+      aircraftScene.applyBatch,
+      aircraftScene.getEntity,
+      requestedTrackedIcao,
+      viewer,
+    ]
   );
   const regional = useRegionalAircraft(regionCenter, {
     onBatch: onRegionalBatch,
@@ -81,9 +96,38 @@ export function useAircraftEntities({
       viewer,
     ]
   );
+
+  const onTrackNotFound = useCallback(
+    (icao24: string) => {
+      // Ignore a late empty response after the user has requested a different
+      // aircraft. If the regional feed already supplied this aircraft, keep
+      // tracking that live entity despite the per-ICAO lookup being empty.
+      if (
+        !requestedTrackedIcao ||
+        requestedTrackedIcao.toLowerCase() !== icao24.toLowerCase()
+      ) {
+        return;
+      }
+      const entity = aircraftScene.getEntity(icao24);
+      if (viewer && entity) {
+        if (viewer.trackedEntity !== entity) {
+          viewer.selectedEntity = entity;
+          viewer.trackedEntity = entity;
+        }
+        return;
+      }
+      onTrackedAircraftChange?.(null);
+    },
+    [
+      aircraftScene.getEntity,
+      onTrackedAircraftChange,
+      requestedTrackedIcao,
+      viewer,
+    ]
+  );
   const tracked = useTrackedAircraft(
     requestedTrackedIcao ?? aircraftScene.trackedIcao,
-    { onUpdate: onTrackUpdate }
+    { onNotFound: onTrackNotFound, onUpdate: onTrackUpdate }
   );
 
   return {

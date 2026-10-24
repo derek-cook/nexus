@@ -4,13 +4,16 @@ import type { AircraftState } from "../types/aircraft";
 import { aircraftInterpolation } from "../lib/aircraftInterpolation";
 import { getTrackAircraft } from "../server/aircraft-fns";
 
-// Matches TRACK_TTL_MS on the server. Polling faster than the server cache
-// only spends adsb.lol's rate budget on repeats of the same payload; the
-// interpolation service covers the gap between fixes.
+// Deliberately slower than the server's 5 s track cache. Polling faster only
+// spends adsb.lol's rate budget on repeats; interpolation covers the gap.
 const TRACK_POLL_MS = 10_000;
+// Once an aircraft has been found, tolerate short ADS-B coverage gaps instead
+// of making a shareable URL flicker between tracked and untracked states.
+const TRACK_MISSING_GRACE_MS = 60_000;
 
 interface Options {
   onUpdate?: (fix: AircraftState, timestamp: number) => void;
+  onNotFound?: (icao24: string) => void;
 }
 
 // Poll a single aircraft at high cadence and push each fix into the
@@ -19,14 +22,16 @@ interface Options {
 // the entity here — refreshing the baseline is enough.
 export function useTrackedAircraft(
   icao24: string | null,
-  { onUpdate }: Options = {}
+  { onUpdate, onNotFound }: Options = {}
 ) {
   const icao = icao24?.toLowerCase() ?? null;
 
   const onUpdateRef = useRef(onUpdate);
+  const onNotFoundRef = useRef(onNotFound);
   useEffect(() => {
     onUpdateRef.current = onUpdate;
-  }, [onUpdate]);
+    onNotFoundRef.current = onNotFound;
+  }, [onNotFound, onUpdate]);
 
   const query = useQuery({
     queryKey: ["aircraft", "track", icao],
@@ -36,18 +41,37 @@ export function useTrackedAircraft(
   });
 
   const payload = query.data;
-  const lastAppliedRef = useRef<number | null>(null);
+  const lastAppliedRef = useRef<string | null>(null);
+  const lastFoundRef = useRef<{ icao24: string; at: number } | null>(null);
   useEffect(() => {
-    if (!payload?.aircraft || lastAppliedRef.current === payload.timestamp) {
+    if (!payload || !icao) return;
+    const resultKey = `${icao}:${payload.timestamp}`;
+    if (lastAppliedRef.current === resultKey) return;
+    lastAppliedRef.current = resultKey;
+
+    // A successful empty response is a definitive current-data result, unlike
+    // a query error caused by throttling or an unavailable upstream service.
+    // A previously found aircraft gets a short grace period because ADS-B
+    // coverage can have brief gaps even while a flight is still active.
+    if (!payload.aircraft) {
+      const lastFound = lastFoundRef.current;
+      if (
+        lastFound?.icao24 === icao &&
+        Date.now() - lastFound.at < TRACK_MISSING_GRACE_MS
+      ) {
+        return;
+      }
+      onNotFoundRef.current?.(icao);
       return;
     }
-    lastAppliedRef.current = payload.timestamp;
+
+    lastFoundRef.current = { icao24: icao, at: Date.now() };
     const fix = payload.aircraft as AircraftState;
     aircraftInterpolation.updateFromFix([fix], payload.timestamp, {
       removeMissing: false,
     });
     onUpdateRef.current?.(fix, payload.timestamp);
-  }, [payload]);
+  }, [icao, payload]);
 
   return {
     lastUpdate: payload?.timestamp ?? null,
