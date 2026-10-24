@@ -1,12 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
-import { exactCenter, snapCenter, type RegionRequest } from "../region-key";
+import { exactCenter, type RegionRequest } from "../region-key";
 import { initAircraftDb } from "./aircraft-db";
 import { getProvider } from "./providers";
 import type { AircraftSnapshot } from "./providers";
 
-// TTLs mirror the old poller cadences: N clients polling the same normalized
-// region/aircraft share one upstream adsb.lol fetch per window.
-const REGION_TTL_MS = Number(process.env.REGION_POLL_MS) || 10_000;
+// N clients polling the same normalized region/aircraft share one upstream
+// adsb.lol fetch per cache window. The regional default matches its client
+// polling interval so staggered clients cannot increase upstream frequency.
+const REGION_CACHE_TTL_MS =
+  Number(process.env.REGION_CACHE_TTL_MS) || 20_000;
 const TRACK_TTL_MS = Number(process.env.TRACK_POLL_MS) || 5_000;
 const IDLE_EVICT_MS = 5 * 60_000;
 const MAX_BACKOFF_MS = 60_000;
@@ -126,7 +128,10 @@ function isValidCircle(c: unknown): c is RegionRequest {
     Number.isFinite(obj.lon) &&
     Number.isFinite(obj.radiusNm) &&
     obj.radiusNm > 0 &&
-    (obj.snapToGrid === undefined || typeof obj.snapToGrid === "boolean")
+    obj.lon >= -180 &&
+    obj.lon <= 180 &&
+    obj.lat >= -90 &&
+    obj.lat <= 90
   );
 }
 
@@ -138,12 +143,11 @@ export const getRegionAircraft = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<RegionPayload> => {
     await ensureDb();
     // Normalize server-side so cache keys stay canonical regardless of input.
-    const region = data.snapToGrid === false ? exactCenter : snapCenter;
-    const { key, circle } = region(
+    const { key, circle } = exactCenter(
       { lat: data.lat, lon: data.lon },
       data.radiusNm
     );
-    return cachedFetch(regionCache, key, REGION_TTL_MS, async () => {
+    return cachedFetch(regionCache, key, REGION_CACHE_TTL_MS, async () => {
       const aircraft = (await regionalProvider.fetchCircle?.(circle)) ?? [];
       return { timestamp: Date.now(), count: aircraft.length, aircraft };
     });

@@ -7,14 +7,16 @@ import type { RegionCenter } from "../region-key";
 
 interface AircraftLayerProps {
   showSidebar?: boolean;
-  fixedRegionCenter?: RegionCenter;
-  snapRegionToGrid?: boolean;
+  regionCenter: RegionCenter | null;
+  requestedTrackedIcao?: string | null;
+  onTrackedAircraftChange?: (icao24: string | null) => void;
 }
 
 export function AircraftLayer({
   showSidebar = true,
-  fixedRegionCenter,
-  snapRegionToGrid = true,
+  regionCenter,
+  requestedTrackedIcao = null,
+  onTrackedAircraftChange,
 }: AircraftLayerProps) {
   const { viewer } = useCesium();
   const {
@@ -24,7 +26,11 @@ export function AircraftLayer({
     status,
     lastUpdate,
     isSubscribed,
-  } = useAircraftEntities({ fixedRegionCenter, snapRegionToGrid });
+  } = useAircraftEntities({
+    regionCenter,
+    requestedTrackedIcao,
+    onTrackedAircraftChange,
+  });
 
   const handleSelect = useCallback(
     (icao24: string) => {

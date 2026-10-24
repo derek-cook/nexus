@@ -18,10 +18,9 @@ function LaxEmbed() {
     <FlightTrackerViewer
       initialSceneMode={Cesium.SceneMode.SCENE3D}
       cameraController={<LaxCameraInitializer />}
+      regionCenter={LAX_CENTER}
       showSidebar={false}
       showCameraPosition={false}
-      fixedRegionCenter={LAX_CENTER}
-      snapRegionToGrid={false}
     />
   );
 }

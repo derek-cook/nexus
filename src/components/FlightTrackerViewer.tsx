@@ -12,19 +12,23 @@ import type { RegionCenter } from "../region-key";
 interface FlightTrackerViewerProps {
   initialSceneMode: Cesium.SceneMode;
   cameraController: ReactNode;
+  regionCenter: RegionCenter;
+  onRegionCenterChange?: (center: RegionCenter) => void;
+  requestedTrackedIcao?: string | null;
+  onTrackedAircraftChange?: (icao24: string | null) => void;
   showSidebar?: boolean;
   showCameraPosition?: boolean;
-  fixedRegionCenter?: RegionCenter;
-  snapRegionToGrid?: boolean;
 }
 
 export function FlightTrackerViewer({
   initialSceneMode,
   cameraController,
+  regionCenter,
+  onRegionCenterChange,
+  requestedTrackedIcao = null,
+  onTrackedAircraftChange,
   showSidebar = true,
   showCameraPosition = true,
-  fixedRegionCenter,
-  snapRegionToGrid = true,
 }: FlightTrackerViewerProps) {
   const cesiumViewerRef = useRef<Cesium.Viewer | undefined>(undefined);
   const [aircraftGeocoder] = useState(
@@ -81,12 +85,14 @@ export function FlightTrackerViewer({
       >
         <AircraftLayer
           showSidebar={showSidebar}
-          fixedRegionCenter={fixedRegionCenter}
-          snapRegionToGrid={snapRegionToGrid}
+          regionCenter={regionCenter}
+          requestedTrackedIcao={requestedTrackedIcao}
+          onTrackedAircraftChange={onTrackedAircraftChange}
         />
         <AircraftGeocoderController
           service={aircraftGeocoder}
           viewerRef={cesiumViewerRef}
+          onLocationFound={onRegionCenterChange}
         />
         <CameraConfig />
         <SceneModeMorph />
