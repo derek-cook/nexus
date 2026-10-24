@@ -12,8 +12,7 @@ import {
   type CameraView,
 } from "../lib/cameraView";
 
-// Matches RESNAP_DEBOUNCE_MS in useRegionalAircraft — one settle window for
-// everything that reacts to the camera coming to rest.
+// Coalesce Cesium's move-end notifications before writing camera state.
 const WRITE_DEBOUNCE_MS = 500;
 
 const DEFAULT_HEIGHT = 500_000;
@@ -68,10 +67,6 @@ export function CameraUrlSync() {
       if (viewer.isDestroyed()) return;
       // Mid-morph the camera is in an intermediate projection.
       if (viewer.scene.mode === Cesium.SceneMode.MORPHING) return;
-      // While an aircraft is tracked the camera follows it every frame; let
-      // the tracked view be transient rather than spamming the URL.
-      if (viewer.trackedEntity) return;
-
       const mode = toSceneModeParam(viewer.scene.mode);
       if (!mode) return;
 

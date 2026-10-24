@@ -1,34 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { AircraftFeedStatus, AircraftState } from "../types/aircraft";
 import { aircraftInterpolation } from "../lib/aircraftInterpolation";
 import { getRegionAircraft } from "../server/aircraft-fns";
-import {
-  exactCenter,
-  snapCenter,
-  type RegionCenter,
-  type RegionSnap,
-} from "../region-key";
+import { exactCenter, type RegionCenter } from "../region-key";
 
-const REGION_POLL_MS = 20_000;
-const RESNAP_DEBOUNCE_MS = 500;
+const REGION_POLL_INTERVAL_MS = 20_000;
 
 interface Options {
   onBatch?: (fixes: AircraftState[], timestamp: number) => void;
   preserveIcao24?: string | null;
-  snapToGrid?: boolean;
 }
 
 // Poll the server for a regional circle and push fixes into the interpolation
-// service (additive — never removes), then fire onBatch. Camera-driven regions
-// snap to shared grid keys; named fixed regions can opt out while retaining a
-// stable cache key.
+// service (additive — never removes), then fire onBatch. Region centers come
+// only from an explicit geocoder result or a fixed named view.
 export function useRegionalAircraft(
   center: RegionCenter | null,
-  enabled: boolean,
-  { onBatch, preserveIcao24 = null, snapToGrid = true }: Options = {}
+  { onBatch, preserveIcao24 = null }: Options = {}
 ) {
-  const [snap, setSnap] = useState<RegionSnap | null>(null);
+  const region = useMemo(
+    () => (center ? exactCenter(center) : null),
+    [center?.lat, center?.lon]
+  );
 
   const onBatchRef = useRef(onBatch);
   const preserveIcaoRef = useRef(preserveIcao24);
@@ -39,27 +33,14 @@ export function useRegionalAircraft(
     preserveIcaoRef.current = preserveIcao24;
   }, [preserveIcao24]);
 
-  // Debounced re-snap when the camera settles on a new grid cell.
-  useEffect(() => {
-    if (!enabled || !center) {
-      setSnap(null);
-      return;
-    }
-    const timer = setTimeout(() => {
-      const next = snapToGrid ? snapCenter(center) : exactCenter(center);
-      setSnap((prev) => (prev?.key === next.key ? prev : next));
-    }, RESNAP_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [center, enabled, snapToGrid]);
-
   const query = useQuery({
-    queryKey: ["aircraft", "region", snap?.key],
-    enabled: enabled && snap !== null,
+    queryKey: ["aircraft", "region", region?.key],
+    enabled: region !== null,
     queryFn: () =>
       getRegionAircraft({
-        data: { ...snap!.circle, snapToGrid },
+        data: region!.circle,
       }),
-    refetchInterval: REGION_POLL_MS,
+    refetchInterval: REGION_POLL_INTERVAL_MS,
   });
 
   // Apply each fresh payload to the Cesium side effects exactly once.
@@ -84,9 +65,9 @@ export function useRegionalAircraft(
   return {
     aircraft: (payload?.aircraft ?? []) as AircraftState[],
     lastUpdate: payload?.timestamp ?? null,
-    activeCircle: snap?.circle ?? null,
-    currentKey: snap?.key ?? null,
+    activeCircle: region?.circle ?? null,
+    currentKey: region?.key ?? null,
     status,
-    isActive: snap !== null && !query.isError,
+    isActive: region !== null && !query.isError,
   };
 }

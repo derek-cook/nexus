@@ -9,6 +9,7 @@ import type { AircraftState } from "../types/aircraft";
 interface UseAircraftSceneOptions {
   groundTethers: boolean;
   headingVectors: boolean;
+  onTrackedAircraftChange?: (icao24: string | null) => void;
   staleEntityMs: number;
 }
 
@@ -23,12 +24,22 @@ function aircraftIcao(entity: Cesium.Entity | undefined): string | null {
 // mirrored here.
 export function useAircraftScene(
   viewer: Cesium.Viewer | undefined,
-  { groundTethers, headingVectors, staleEntityMs }: UseAircraftSceneOptions
+  {
+    groundTethers,
+    headingVectors,
+    onTrackedAircraftChange,
+    staleEntityMs,
+  }: UseAircraftSceneOptions
 ) {
   const aircraftSceneRef = useRef<AircraftScene | null>(null);
+  const onTrackedAircraftChangeRef = useRef(onTrackedAircraftChange);
   const [sceneMode, setSceneMode] = useState(Cesium.SceneMode.SCENE2D);
   const [trackedIcao, setTrackedIcao] = useState<string | null>(null);
   const [selectedIcao, setSelectedIcao] = useState<string | null>(null);
+
+  useEffect(() => {
+    onTrackedAircraftChangeRef.current = onTrackedAircraftChange;
+  }, [onTrackedAircraftChange]);
 
   useEffect(() => {
     if (!viewer) return;
@@ -42,11 +53,13 @@ export function useAircraftScene(
     let terrainRequest = 0;
     let active = true;
 
-    const syncTracked = () => {
+    const syncTracked = (notifyUrl: boolean) => {
       const icao24 = aircraftIcao(viewer.trackedEntity);
       aircraftScene.setTrackedAircraft(icao24);
       setTrackedIcao(icao24);
+      if (notifyUrl) onTrackedAircraftChangeRef.current?.(icao24);
     };
+    const handleTrackedEntityChanged = () => syncTracked(true);
     const syncSelected = () => {
       setSelectedIcao(aircraftIcao(viewer.selectedEntity));
     };
@@ -76,16 +89,18 @@ export function useAircraftScene(
 
     aircraftScene.setSceneMode(viewer.scene.mode);
     setSceneMode(viewer.scene.mode);
-    syncTracked();
+    syncTracked(false);
     syncSelected();
-    viewer.trackedEntityChanged.addEventListener(syncTracked);
+    viewer.trackedEntityChanged.addEventListener(handleTrackedEntityChanged);
     viewer.selectedEntityChanged.addEventListener(syncSelected);
     viewer.scene.morphComplete.addEventListener(syncSceneMode);
 
     return () => {
       active = false;
       terrainRequest += 1;
-      viewer.trackedEntityChanged.removeEventListener(syncTracked);
+      viewer.trackedEntityChanged.removeEventListener(
+        handleTrackedEntityChanged
+      );
       viewer.selectedEntityChanged.removeEventListener(syncSelected);
       viewer.scene.morphComplete.removeEventListener(syncSceneMode);
       aircraftScene.destroy();

@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { exactCenter, snapCenter, type RegionRequest } from "../region-key";
+import { exactCenter, type RegionRequest } from "../region-key";
 import { initAircraftDb } from "./aircraft-db";
 import { getProvider } from "./providers";
 import type { AircraftSnapshot } from "./providers";
@@ -126,7 +126,10 @@ function isValidCircle(c: unknown): c is RegionRequest {
     Number.isFinite(obj.lon) &&
     Number.isFinite(obj.radiusNm) &&
     obj.radiusNm > 0 &&
-    (obj.snapToGrid === undefined || typeof obj.snapToGrid === "boolean")
+    obj.lon >= -180 &&
+    obj.lon <= 180 &&
+    obj.lat >= -90 &&
+    obj.lat <= 90
   );
 }
 
@@ -138,8 +141,7 @@ export const getRegionAircraft = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<RegionPayload> => {
     await ensureDb();
     // Normalize server-side so cache keys stay canonical regardless of input.
-    const region = data.snapToGrid === false ? exactCenter : snapCenter;
-    const { key, circle } = region(
+    const { key, circle } = exactCenter(
       { lat: data.lat, lon: data.lon },
       data.radiusNm
     );

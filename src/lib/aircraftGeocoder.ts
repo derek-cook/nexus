@@ -39,6 +39,10 @@ export class AircraftGeocoderService implements Cesium.GeocoderService {
           },
         ];
       }
+      // Six hexadecimal characters are always treated as an aircraft lookup.
+      // Do not fall through to place geocoding, which would incorrectly move
+      // the regional subscription for an ICAO search.
+      return [];
     }
 
     this.fallback ??= new Cesium.IonGeocoderService({ scene: viewer.scene });
