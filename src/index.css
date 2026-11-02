@@ -1,5 +1,19 @@
 @import "../styles/globals.css";
 
+/* Keep Cesium attribution from swallowing mobile map gestures. */
+.cesium-widget-credits {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (max-width: 768px) {
+  .cesium-viewer-bottom,
+  .cesium-widget-credits {
+    pointer-events: none;
+  }
+}
+
 @layer base {
   :root {
     @apply font-sans;
