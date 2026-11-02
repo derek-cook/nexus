@@ -1,5 +1,15 @@
 @import "../styles/globals.css";
 
+/* Prevent mobile browsers from selecting map-rendering and selection overlays. */
+.cesium-selection-wrapper,
+.cesium-selection-wrapper *,
+.cesium-widget canvas {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* Keep Cesium attribution from swallowing mobile map gestures. */
 .cesium-widget-credits {
   -webkit-touch-callout: none;
