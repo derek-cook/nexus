@@ -6,10 +6,7 @@ import {
   Plane,
   Radio,
 } from "lucide-react";
-import type {
-  AircraftFeedStatus,
-  AircraftState,
-} from "../types/aircraft";
+import type { AircraftFeedStatus, AircraftState } from "../types/aircraft";
 import { Button } from "./ui/button";
 import {
   Card,
@@ -53,7 +50,7 @@ export function AircraftSidebar({
     });
   }, [lastUpdate]);
 
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
 
   return (
     <div className="pointer-events-none absolute top-4 left-4 z-20">
