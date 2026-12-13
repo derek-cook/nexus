@@ -31,7 +31,6 @@ Dev is a single Vite process — TanStack Start serves the client (HMR) and host
 **Cesium JS API**: [Cesium.js API](https://cesium.com/learn/cesiumjs/ref-doc/)
 **Resium Docs**: [Resium](https://resium.reearth.io/guide)
 **Flight Tracker tutorial**: [Flight tracker tutorial](https://cesium.com/learn/cesiumjs-learn/cesiumjs-flight-tracker/)
-**Cesium repo**: cloned locally at ../cesium or https://github.com/CesiumGS/cesium
 **Cesium gallery examples**: [cesium gallery](https://github.com/CesiumGS/cesium/tree/main/packages/sandcastle/gallery)
 
 ## Key Patterns
@@ -115,9 +114,3 @@ npm run preprocess-aircraft-db   # → data/aircraft-db.json
 ```
 
 The server degrades gracefully (ADS-B category classification) when the files are missing.
-
-### Git guidelines
-
-Keep commits atomic: commit only the files you touched and list each path explicitly.
-For tracked files run `git commit -m "<scoped message>" -- path/to/file1 path/to/file2`.
-For brand-new files, use the one-liner `git restore --staged :/ && git add "path/to/file1" "path/to/file2" && git commit -m "<scoped message>" -- path/to/file1 path/to/file2`
