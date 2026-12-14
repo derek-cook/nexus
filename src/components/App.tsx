@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import * as Cesium from "cesium";
 import { CameraUrlSync } from "./CameraUrlSync";
-import { FlightTrackerViewer } from "./FlightTrackerViewer";
+import { TrackerViewer } from "./TrackerViewer";
 import {
   fromSceneModeParam,
   LAX_LAT,
@@ -66,7 +66,7 @@ export function App() {
   );
 
   return (
-    <FlightTrackerViewer
+    <TrackerViewer
       initialSceneMode={initialSceneMode}
       cameraController={<CameraUrlSync />}
       regionCenter={regionCenter}

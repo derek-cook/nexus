@@ -5,7 +5,7 @@
  */
 
 import * as Cesium from "cesium";
-import type { AircraftState } from "../types/aircraft";
+import type { AircraftFix } from "../types/aircraft";
 import { projectPosition, type GeoPosition } from "./geoMath";
 
 /** Baseline state captured from an API fix */
@@ -55,7 +55,7 @@ class AircraftInterpolationService {
    *   deleting the authoritative baseline while that aircraft is tracked.
    */
   updateFromFix(
-    aircraft: AircraftState[],
+    aircraft: AircraftFix[],
     fixTime: number = Date.now(),
     {
       removeMissing = false,

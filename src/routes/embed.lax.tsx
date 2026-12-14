@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import * as Cesium from "cesium";
-import { FlightTrackerViewer } from "@/components/FlightTrackerViewer";
+import { TrackerViewer } from "@/components/TrackerViewer";
 import { LaxCameraInitializer } from "@/components/LaxCameraInitializer";
 import { LAX_LAT, LAX_LON } from "@/lib/cameraView";
 
@@ -15,7 +15,7 @@ export const Route = createFileRoute("/embed/lax")({
 
 function LaxEmbed() {
   return (
-    <FlightTrackerViewer
+    <TrackerViewer
       initialSceneMode={Cesium.SceneMode.SCENE3D}
       cameraController={<LaxCameraInitializer />}
       regionCenter={LAX_CENTER}

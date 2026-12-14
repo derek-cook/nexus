@@ -1,9 +1,9 @@
 import { enrichWithMetadata } from "./enrich";
 import { UpstreamUnavailableError } from "./types";
 import type {
-  AircraftSnapshot,
-  FlightCircle,
-  FlightDataProvider,
+  AircraftFix,
+  RegionCircle,
+  AircraftProvider,
 } from "./types";
 
 interface AdsbLolAircraft {
@@ -181,7 +181,7 @@ function adsbCategoryToInt(cat: string | undefined): number | null {
 function mapAdsbAircraft(
   ac: AdsbLolAircraft,
   responseNow: number
-): AircraftSnapshot {
+): AircraftFix {
   const onGround = ac.alt_baro === "ground";
   const baroFeet = typeof ac.alt_baro === "number" ? ac.alt_baro : null;
   const geomFeet = typeof ac.alt_geom === "number" ? ac.alt_geom : null;
@@ -220,7 +220,7 @@ function mapAdsbAircraft(
 // Both fetchers let UpstreamUnavailableError propagate: the cache layer needs
 // to tell "upstream refused" apart from "nothing is flying here", or a 429
 // overwrites good data and we re-ask one TTL later, forever.
-async function fetchCircle(circle: FlightCircle): Promise<AircraftSnapshot[]> {
+async function fetchCircle(circle: RegionCircle): Promise<AircraftFix[]> {
   const radius = Math.min(circle.radiusNm, 250);
   const url = `${BASE}/lat/${circle.lat}/lon/${circle.lon}/dist/${radius}`;
   const data = await fetchAdsbLol("fetchCircle", url);
@@ -228,7 +228,7 @@ async function fetchCircle(circle: FlightCircle): Promise<AircraftSnapshot[]> {
   return enrichWithMetadata(mapped);
 }
 
-async function fetchByIcao(icao24: string): Promise<AircraftSnapshot | null> {
+async function fetchByIcao(icao24: string): Promise<AircraftFix | null> {
   const url = `${BASE}/hex/${icao24.toLowerCase()}`;
   const data = await fetchAdsbLol("fetchByIcao", url);
   const ac = data.ac?.[0];
@@ -238,7 +238,7 @@ async function fetchByIcao(icao24: string): Promise<AircraftSnapshot | null> {
   return snap;
 }
 
-export const adsbLolProvider: FlightDataProvider = {
+export const adsbLolProvider: AircraftProvider = {
   name: "adsblol",
   fetchCircle,
   fetchByIcao,

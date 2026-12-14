@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useCesium } from "resium";
 import type { RegionCenter } from "../region-key";
-import type { AircraftState } from "../types/aircraft";
+import type { AircraftFix } from "../types/aircraft";
 import { useAircraftScene } from "./useAircraftScene";
 import { useRegionalAircraft } from "./useRegionalAircraft";
 import { useTrackedAircraft } from "./useTrackedAircraft";
@@ -51,7 +51,7 @@ export function useAircraftEntities({
   }, [requestedTrackedIcao, viewer]);
 
   const onRegionalBatch = useCallback(
-    (fixes: AircraftState[]) => {
+    (fixes: AircraftFix[]) => {
       aircraftScene.applyBatch(fixes, "regional");
       if (!viewer || !requestedTrackedIcao) return;
       const requested = requestedTrackedIcao.toLowerCase();
@@ -75,8 +75,8 @@ export function useAircraftEntities({
   });
 
   const onTrackUpdate = useCallback(
-    (fix: AircraftState) => {
-      aircraftScene.applyBatch([fix], "track");
+    (fix: AircraftFix) => {
+      aircraftScene.applyBatch([fix], "tracked");
       if (
         viewer &&
         requestedTrackedIcao &&

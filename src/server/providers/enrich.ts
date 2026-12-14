@@ -1,23 +1,23 @@
 import { getAircraftMeta, classifyByCategory } from "../aircraft-db";
-import type { AircraftSnapshot } from "./types";
+import type { AircraftFix } from "./types";
 
-// Mutates each snapshot in place: fills typecode + iconType from the local
+// Mutates each fix in place: fills typecode + iconType from the local
 // aircraft DB when available, otherwise falls back to ADS-B emitter category
 // classification. Provider-agnostic.
 export function enrichWithMetadata(
-  states: AircraftSnapshot[]
-): AircraftSnapshot[] {
-  for (const state of states) {
-    const meta = getAircraftMeta(state.icao24);
+  fixes: AircraftFix[]
+): AircraftFix[] {
+  for (const fix of fixes) {
+    const meta = getAircraftMeta(fix.icao24);
     if (meta) {
-      state.typecode = meta.typecode || state.typecode || null;
-      state.iconType =
+      fix.typecode = meta.typecode || fix.typecode || null;
+      fix.iconType =
         meta.iconType !== "unknown"
           ? meta.iconType
-          : classifyByCategory(state.category);
+          : classifyByCategory(fix.category);
     } else {
-      state.iconType = classifyByCategory(state.category);
+      fix.iconType = classifyByCategory(fix.category);
     }
   }
-  return states;
+  return fixes;
 }

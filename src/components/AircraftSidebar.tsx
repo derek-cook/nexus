@@ -6,7 +6,7 @@ import {
   Plane,
   Radio,
 } from "lucide-react";
-import type { AircraftFeedStatus, AircraftState } from "../types/aircraft";
+import type { AircraftFeedStatus, AircraftFix } from "../types/aircraft";
 import { Button } from "./ui/button";
 import {
   Card,
@@ -18,7 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 
 interface AircraftSidebarProps {
-  aircraft: AircraftState[];
+  aircraft: AircraftFix[];
   selectedIcao24: string | null;
   onSelectAircraft: (icao24: string) => void;
   status: AircraftFeedStatus;

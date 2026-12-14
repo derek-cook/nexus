@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { exactCenter, type RegionRequest } from "../region-key";
 import { initAircraftDb } from "./aircraft-db";
 import { getProvider } from "./providers";
-import type { AircraftSnapshot } from "./providers";
+import type { AircraftFix } from "./providers";
 
 // N clients polling the same normalized region/aircraft share one upstream
 // adsb.lol fetch per cache window. The regional default matches its client
@@ -16,12 +16,12 @@ const MAX_BACKOFF_MS = 60_000;
 export interface RegionPayload {
   timestamp: number;
   count: number;
-  aircraft: AircraftSnapshot[];
+  aircraft: AircraftFix[];
 }
 
-export interface TrackPayload {
+export interface TrackedAircraftPayload {
   timestamp: number;
-  aircraft: AircraftSnapshot | null;
+  aircraft: AircraftFix | null;
 }
 
 interface CacheEntry<T> {
@@ -35,7 +35,7 @@ interface CacheEntry<T> {
 }
 
 const regionCache = new Map<string, CacheEntry<RegionPayload>>();
-const trackCache = new Map<string, CacheEntry<TrackPayload>>();
+const trackCache = new Map<string, CacheEntry<TrackedAircraftPayload>>();
 
 const regionalProvider = getProvider("regional");
 const trackingProvider = getProvider("tracking");
@@ -153,14 +153,14 @@ export const getRegionAircraft = createServerFn({ method: "GET" })
     });
   });
 
-export const getTrackAircraft = createServerFn({ method: "GET" })
+export const getTrackedAircraft = createServerFn({ method: "GET" })
   .validator((input: string): string => {
     if (typeof input !== "string" || !/^[0-9a-f]{6}$/i.test(input)) {
       throw new Error("Invalid icao24");
     }
     return input.toLowerCase();
   })
-  .handler(async ({ data: icao24 }): Promise<TrackPayload> => {
+  .handler(async ({ data: icao24 }): Promise<TrackedAircraftPayload> => {
     await ensureDb();
     return cachedFetch(trackCache, icao24, TRACK_TTL_MS, async () => {
       const aircraft = (await trackingProvider.fetchByIcao?.(icao24)) ?? null;

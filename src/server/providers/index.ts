@@ -1,8 +1,8 @@
 import { adsbLolProvider } from "./adsblol";
 import { mockProvider } from "./mock";
-import type { FlightDataProvider, ProviderRole } from "./types";
+import type { AircraftProvider, ProviderRole } from "./types";
 
-const providers: Record<string, FlightDataProvider> = {
+const providers: Record<string, AircraftProvider> = {
   adsblol: adsbLolProvider,
   mock: mockProvider,
 };
@@ -12,7 +12,7 @@ const ROLE_DEFAULTS: Record<ProviderRole, string> = {
   tracking: "adsblol",
 };
 
-export function getProvider(role: ProviderRole): FlightDataProvider {
+export function getProvider(role: ProviderRole): AircraftProvider {
   const envKey = `FLIGHT_PROVIDER_${role.toUpperCase()}`;
   const requested = process.env[envKey] || ROLE_DEFAULTS[role];
   const provider = providers[requested];
@@ -26,10 +26,10 @@ export function getProvider(role: ProviderRole): FlightDataProvider {
 }
 
 export type {
-  AircraftSnapshot,
+  AircraftFix,
   FlightBounds,
-  FlightCircle,
-  FlightDataProvider,
+  RegionCircle,
+  AircraftProvider,
   ProviderRole,
 } from "./types";
 

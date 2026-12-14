@@ -4,7 +4,7 @@ import {
   AircraftScene,
   type AircraftBatchSource,
 } from "../aircraft/scene/AircraftScene";
-import type { AircraftState } from "../types/aircraft";
+import type { AircraftFix } from "../types/aircraft";
 
 interface UseAircraftSceneOptions {
   groundTethers: boolean;
@@ -111,7 +111,7 @@ export function useAircraftScene(
   }, [groundTethers, headingVectors, staleEntityMs, viewer]);
 
   const applyBatch = useCallback(
-    (fixes: AircraftState[], source: AircraftBatchSource) => {
+    (fixes: AircraftFix[], source: AircraftBatchSource) => {
       aircraftSceneRef.current?.applyBatch(fixes, source);
     },
     []

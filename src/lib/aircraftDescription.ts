@@ -1,4 +1,4 @@
-import type { AircraftState } from "../types/aircraft";
+import type { AircraftFix } from "../types/aircraft";
 
 const METERS_TO_FEET = 3.28084;
 const MPS_TO_KNOTS = 1.94384;
@@ -32,7 +32,7 @@ function row(label: string, value: string): string {
   return `<tr><th>${label}</th><td>${value}</td></tr>`;
 }
 
-export function aircraftDescription(ac: AircraftState): string {
+export function aircraftDescription(ac: AircraftFix): string {
   const position =
     ac.latitude === null || ac.longitude === null
       ? "—"

@@ -9,7 +9,7 @@ import { SceneModeMorph } from "./SceneModeMorph";
 import { AircraftGeocoderService } from "../lib/aircraftGeocoder";
 import type { RegionCenter } from "../region-key";
 
-interface FlightTrackerViewerProps {
+interface TrackerViewerProps {
   initialSceneMode: Cesium.SceneMode;
   cameraController: ReactNode;
   regionCenter: RegionCenter;
@@ -20,7 +20,7 @@ interface FlightTrackerViewerProps {
   showCameraPosition?: boolean;
 }
 
-export function FlightTrackerViewer({
+export function TrackerViewer({
   initialSceneMode,
   cameraController,
   regionCenter,
@@ -29,7 +29,7 @@ export function FlightTrackerViewer({
   onTrackedAircraftChange,
   showSidebar = true,
   showCameraPosition = true,
-}: FlightTrackerViewerProps) {
+}: TrackerViewerProps) {
   const cesiumViewerRef = useRef<Cesium.Viewer | undefined>(undefined);
   const [aircraftGeocoder] = useState(
     () => new AircraftGeocoderService(() => cesiumViewerRef.current)

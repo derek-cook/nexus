@@ -1,8 +1,8 @@
 import type {
-  AircraftSnapshot,
+  AircraftFix,
   FlightBounds,
-  FlightCircle,
-  FlightDataProvider,
+  RegionCircle,
+  AircraftProvider,
 } from "./types";
 
 const MOCK_BOUNDS: FlightBounds = {
@@ -12,7 +12,7 @@ const MOCK_BOUNDS: FlightBounds = {
   lomax: -117.4,
 };
 
-function generateMockAircraft(bounds: FlightBounds): AircraftSnapshot[] {
+function generateMockAircraft(bounds: FlightBounds): AircraftFix[] {
   const now = Date.now();
   const nowSeconds = Math.floor(now / 1000);
 
@@ -129,9 +129,9 @@ async function simulateLatency(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
-export const mockProvider: FlightDataProvider = {
+export const mockProvider: AircraftProvider = {
   name: "mock",
-  async fetchCircle(_circle: FlightCircle) {
+  async fetchCircle(_circle: RegionCircle) {
     await simulateLatency();
     console.log("[MOCK] fetchCircle");
     return generateMockAircraft(MOCK_BOUNDS);

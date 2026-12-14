@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AircraftState } from "../types/aircraft";
+import type { AircraftFix } from "../types/aircraft";
 import { aircraftInterpolation } from "../lib/aircraftInterpolation";
-import { getTrackAircraft } from "../server/aircraft-fns";
+import { getTrackedAircraft } from "../server/aircraft-fns";
 
 // Deliberately slower than the server's 5 s track cache. Polling faster only
 // spends adsb.lol's rate budget on repeats; interpolation covers the gap.
@@ -12,7 +12,7 @@ const TRACK_POLL_MS = 10_000;
 const TRACK_MISSING_GRACE_MS = 60_000;
 
 interface Options {
-  onUpdate?: (fix: AircraftState, timestamp: number) => void;
+  onUpdate?: (fix: AircraftFix, timestamp: number) => void;
   onNotFound?: (icao24: string) => void;
 }
 
@@ -36,7 +36,7 @@ export function useTrackedAircraft(
   const query = useQuery({
     queryKey: ["aircraft", "track", icao],
     enabled: icao !== null,
-    queryFn: () => getTrackAircraft({ data: icao! }),
+    queryFn: () => getTrackedAircraft({ data: icao! }),
     refetchInterval: TRACK_POLL_MS,
   });
 
@@ -66,7 +66,7 @@ export function useTrackedAircraft(
     }
 
     lastFoundRef.current = { icao24: icao, at: Date.now() };
-    const fix = payload.aircraft as AircraftState;
+    const fix = payload.aircraft;
     aircraftInterpolation.updateFromFix([fix], payload.timestamp, {
       removeMissing: false,
     });

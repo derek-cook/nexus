@@ -1,6 +1,6 @@
 import * as Cesium from "cesium";
 import { aircraftInterpolation } from "../../lib/aircraftInterpolation";
-import type { AircraftState } from "../../types/aircraft";
+import type { AircraftFix } from "../../types/aircraft";
 import {
   aircraftCartesian,
   applyAircraftGraphics,
@@ -16,7 +16,7 @@ import { AircraftHeadingLayer } from "./AircraftHeadingLayer";
 import { GroundTetherLayer } from "./GroundTetherLayer";
 import { frameTracked2D } from "./trackedAircraft";
 
-export type AircraftBatchSource = "regional" | "track";
+export type AircraftBatchSource = "regional" | "tracked";
 
 interface AircraftSceneOptions {
   groundTethers: boolean;
@@ -60,7 +60,7 @@ export class AircraftScene {
     return this.#entities.get(icao24);
   }
 
-  applyBatch(fixes: AircraftState[], source: AircraftBatchSource): void {
+  applyBatch(fixes: AircraftFix[], source: AircraftBatchSource): void {
     const is2D = this.#sceneMode === Cesium.SceneMode.SCENE2D;
     const now = performance.now();
 

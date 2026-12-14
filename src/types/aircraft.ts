@@ -1,7 +1,7 @@
-// Client-side aircraft state shape. Structurally compatible with the server's
-// AircraftSnapshot (src/server/providers/types.ts) so server-fn payloads
-// assign directly.
-export interface AircraftState {
+// One reported state of an aircraft (see GLOSSARY.md). Shared by client and
+// server. Fields are nullable because not every provider supplies every field
+// (e.g. adsb.lol has no originCountry).
+export interface AircraftFix {
   icao24: string;
   callsign: string | null;
   originCountry: string | null;
@@ -16,6 +16,9 @@ export interface AircraftState {
   verticalRate: number | null;
   geoAltitude: number | null;
   squawk: string | null;
+  spi: boolean | null;
+  positionSource: number | null;
+  category: number | null;
   typecode: string | null;
   iconType: string;
 }

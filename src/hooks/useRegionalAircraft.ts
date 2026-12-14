@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AircraftFeedStatus, AircraftState } from "../types/aircraft";
+import type { AircraftFeedStatus, AircraftFix } from "../types/aircraft";
 import { aircraftInterpolation } from "../lib/aircraftInterpolation";
 import { getRegionAircraft } from "../server/aircraft-fns";
 import { exactCenter, type RegionCenter } from "../region-key";
@@ -8,7 +8,7 @@ import { exactCenter, type RegionCenter } from "../region-key";
 const REGION_POLL_INTERVAL_MS = 20_000;
 
 interface Options {
-  onBatch?: (fixes: AircraftState[], timestamp: number) => void;
+  onBatch?: (fixes: AircraftFix[], timestamp: number) => void;
   preserveIcao24?: string | null;
 }
 
@@ -63,7 +63,7 @@ export function useRegionalAircraft(
       : "connecting";
 
   return {
-    aircraft: (payload?.aircraft ?? []) as AircraftState[],
+    aircraft: (payload?.aircraft ?? []) as AircraftFix[],
     lastUpdate: payload?.timestamp ?? null,
     activeCircle: region?.circle ?? null,
     currentKey: region?.key ?? null,

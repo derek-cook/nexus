@@ -5,7 +5,7 @@ import {
   aircraftInterpolation,
   type AircraftBaseline,
 } from "../../lib/aircraftInterpolation";
-import type { AircraftState } from "../../types/aircraft";
+import type { AircraftFix } from "../../types/aircraft";
 
 export interface AircraftVisual {
   typecode: string | null;
@@ -19,7 +19,7 @@ export interface AircraftVisual {
 // using CLAMP_TO_GROUND, which would make Cesium render them as larger
 // generated-texture billboards.
 export function aircraftCartesian(
-  aircraft: AircraftState,
+  aircraft: AircraftFix,
   globe: Cesium.Globe,
   cartographicScratch: Cesium.Cartographic
 ): Cesium.Cartesian3 {
@@ -129,7 +129,7 @@ export function updateMutableAircraftGraphics(
 
 export function updateAircraftDescription(
   entity: Cesium.Entity,
-  aircraft: AircraftState
+  aircraft: AircraftFix
 ): void {
   const description = aircraftDescription(aircraft);
   if (entity.description instanceof Cesium.ConstantProperty) {
